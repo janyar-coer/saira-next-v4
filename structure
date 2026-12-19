@@ -1,0 +1,33 @@
+saira_v3/
+├── sql/
+│   └── schema.sql              # فایل ساخت جداول دیتابیس در phpMyAdmin
+├── public/
+│   ├── fonts/                  # فایل‌های Vazirmatn-Regular.woff2 و Vazirmatn-Bold.woff2
+│   └── uploads/                # پوشه آپلود تصاویر محصولات و بنرها
+├── src/
+│   ├── app/
+│   │   ├── api/
+│   │   │   ├── auth/
+│   │   │   │   ├── session/route.ts
+│   │   │   │   └── verify/route.ts
+│   │   │   ├── sms/send/route.ts
+│   │   │   ├── store/
+│   │   │   │   ├── config/route.ts
+│   │   │   │   ├── products/route.ts
+│   │   │   │   └── orders/route.ts
+│   │   │   ├── payment/
+│   │   │   │   ├── init/route.ts
+│   │   │   │   └── callback/route.ts
+│   │   │   └── upload/route.ts
+│   │   ├── panels/page.tsx
+│   │   ├── payment/result/page.tsx
+│   │   ├── globals.css
+│   │   ├── layout.tsx
+│   │   └── page.tsx
+│   └── lib/
+│       ├── db.ts               # اتصال به MySQL
+│       └── auth.ts             # امضای دیجیتال HMAC-SHA256 و کوکی saira_session
+├── next.config.mjs
+├── package.json
+├── tailwind.config.ts
+└── tsconfig.json

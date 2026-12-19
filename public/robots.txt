@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /panels
+Disallow: /api/
+
+Sitemap: https://sairashop.ir/sitemap.xml
