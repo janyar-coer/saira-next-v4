@@ -1,78 +1,170 @@
-CREATE TABLE IF NOT EXISTS `store_config` (
-  `id` INT NOT NULL PRIMARY KEY DEFAULT 1,
-  `brand_fa` VARCHAR(100) NOT NULL DEFAULT 'سایرا شاپ',
-  `brand_en` VARCHAR(100) NOT NULL DEFAULT 'SAIRA SHOP',
-  `topbar_text` VARCHAR(255) NOT NULL DEFAULT 'ارسال رایگان برای خریدهای بالای ۲ میلیون تومان | کد تخفیف: SAIRA10',
-  `discount_code` VARCHAR(50) NOT NULL DEFAULT 'SAIRA10',
-  `discount_percent` INT NOT NULL DEFAULT 10,
-  `hero_slides` JSON NOT NULL,
-  `categories` JSON NOT NULL,
-  `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+-- database/schema.sql
+SET NAMES utf8mb4;
+SET FOREIGN_KEY_CHECKS = 0;
+
+DROP TABLE IF EXISTS order_items;
+DROP TABLE IF EXISTS orders;
+DROP TABLE IF EXISTS products;
+DROP TABLE IF EXISTS sellers;
+DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS store_config;
+
+SET FOREIGN_KEY_CHECKS = 1;
+
+-- کاربران
+CREATE TABLE users (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  phone VARCHAR(15) NOT NULL,
+  full_name VARCHAR(120) NULL,
+  email VARCHAR(150) NULL,
+  role ENUM('customer', 'admin') NOT NULL DEFAULT 'customer',
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_users_phone (phone)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `products` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `title` VARCHAR(255) NOT NULL,
-  `category` VARCHAR(100) NOT NULL,
-  `price` BIGINT NOT NULL,
-  `old_price` BIGINT NULL,
-  `is_special` TINYINT(1) NOT NULL DEFAULT 0,
-  `image_url` VARCHAR(500) NOT NULL,
-  `colors` JSON NOT NULL,
-  `sizes` JSON NOT NULL,
-  `vendor_phone` VARCHAR(20) NULL,
-  `stock` INT NOT NULL DEFAULT 10,
-  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+-- فروشندگان
+CREATE TABLE sellers (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id BIGINT UNSIGNED NULL,
+  shop_name VARCHAR(150) NOT NULL,
+  status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_sellers_user (user_id),
+  CONSTRAINT fk_sellers_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS `orders` (
-  `id` INT AUTO_INCREMENT PRIMARY KEY,
-  `order_code` VARCHAR(50) NOT NULL UNIQUE,
-  `customer_name` VARCHAR(150) NOT NULL,
-  `customer_phone` VARCHAR(20) NOT NULL,
-  `customer_address` TEXT NOT NULL,
-  `postal_code` VARCHAR(20) NOT NULL,
-  `items` JSON NOT NULL,
-  `total_amount` BIGINT NOT NULL,
-  `authority` VARCHAR(100) NULL,
-  `ref_id` VARCHAR(100) NULL,
-  `status` ENUM('PENDING', 'PAID', 'FAILED', 'SENT') NOT NULL DEFAULT 'PENDING',
-  `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+-- محصولات
+CREATE TABLE products (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  seller_id BIGINT UNSIGNED NULL,
+  title VARCHAR(255) NOT NULL,
+  slug VARCHAR(255) NOT NULL,
+  description TEXT NULL,
+  price BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  stock INT UNSIGNED NOT NULL DEFAULT 0,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_products_slug (slug),
+  KEY idx_products_active (is_active),
+  KEY idx_products_seller (seller_id),
+  CONSTRAINT fk_products_seller FOREIGN KEY (seller_id) REFERENCES sellers(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-REPLACE INTO `store_config` (
-  `id`,
-  `brand_fa`,
-  `brand_en`,
-  `topbar_text`,
-  `discount_code`,
-  `discount_percent`,
-  `hero_slides`,
-  `categories`
-) VALUES (
-  1,
-  'سایرا شاپ',
-  'SAIRA SHOP',
-  'ارسال سریع به سراسر کشور | کد تخفیف اختصاصی: SAIRA10',
-  'SAIRA10',
-  10,
-  '[
-    {
-      "id": 1,
-      "title": "کالکشن جدید پوشاک سایرا شاپ",
-      "subtitle": "کیفیت دوخت ممتاز و استایل به‌روز",
-      "description": "انتخابی شیک برای استایل روزمره و رسمی با ضمانت اصالت و کیفیت",
-      "ctaText": "مشاهده محصولات",
-      "imageUrl": "/uploads/pic/hero.webp"
-    }
-  ]',
-  '[
-    {"id": "all", "title": "همه محصولات", "image": "/uploads/pic/logo.webp"},
-    {"id": "special", "title": "حراج و تخفیف", "image": "/uploads/pic/cat-off.webp"},
-    {"id": "women", "title": "زنانه", "image": "/uploads/pic/cat-women.webp"},
-    {"id": "men", "title": "مردانه", "image": "/uploads/pic/cat-men.webp"},
-    {"id": "kids", "title": "بچه‌گانه", "image": "/uploads/pic/cat-kids.webp"},
-    {"id": "shoes", "title": "کیف و کفش", "image": "/uploads/pic/cat-shoes.webp"},
-    {"id": "sport", "title": "ورزشی", "image": "/uploads/pic/cat-sport.webp"}
-  ]'
-);
+-- سفارش‌ها
+CREATE TABLE orders (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  order_code VARCHAR(40) NOT NULL,
+  user_id BIGINT UNSIGNED NULL,
+  subtotal BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  discount_amount BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  shipping_cost BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  total_amount BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  shipping_method ENUM('post', 'courier', 'pickup') NOT NULL DEFAULT 'post',
+  payment_method ENUM('zibal', 'cod') NOT NULL DEFAULT 'zibal',
+  track_id VARCHAR(100) NULL,
+  status ENUM('pending', 'paid', 'processing', 'shipped', 'delivered', 'failed', 'cancelled') NOT NULL DEFAULT 'pending',
+  payment_status ENUM('pending', 'paid', 'failed', 'refunded') NOT NULL DEFAULT 'pending',
+  paid_at TIMESTAMP NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_orders_code (order_code),
+  UNIQUE KEY uq_orders_track (track_id),
+  KEY idx_orders_user (user_id),
+  KEY idx_orders_status (status),
+  KEY idx_orders_payment_status (payment_status),
+  CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- آیتم‌های سفارش
+CREATE TABLE order_items (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  order_id BIGINT UNSIGNED NOT NULL,
+  product_id BIGINT UNSIGNED NOT NULL,
+  quantity INT UNSIGNED NOT NULL,
+  unit_price BIGINT UNSIGNED NOT NULL,
+  total_price BIGINT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_order_items_order (order_id),
+  KEY idx_order_items_product (product_id),
+  CONSTRAINT fk_order_items_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+  CONSTRAINT fk_order_items_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- تنظیمات فروشگاه
+CREATE TABLE store_config (
+  config_key VARCHAR(100) NOT NULL,
+  config_value TEXT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (config_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- مقدار اولیه امن (بدون بازنویسی مقادیر قبلی)
+INSERT INTO store_config (config_key, config_value)
+VALUES ('site_name', 'سایرا شاپ')
+ON DUPLICATE KEY UPDATE config_value = config_value;
+CREATE TABLE products (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  seller_id BIGINT UNSIGNED NULL,
+
+  title VARCHAR(255) NOT NULL,
+  slug VARCHAR(255) NOT NULL,
+  description TEXT NULL,
+  short_desc TEXT NULL,
+
+  category VARCHAR(100) NOT NULL DEFAULT 'پوشاک',
+  brand VARCHAR(150) NOT NULL DEFAULT 'سایرا شاپ',
+  sku VARCHAR(100) NULL,
+
+  price BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  old_price BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  sale_price BIGINT UNSIGNED NOT NULL DEFAULT 0,
+
+  stock INT UNSIGNED NOT NULL DEFAULT 0,
+  low_stock INT UNSIGNED NOT NULL DEFAULT 3,
+  unlimited TINYINT(1) NOT NULL DEFAULT 0,
+
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  featured TINYINT(1) NOT NULL DEFAULT 0,
+  is_new TINYINT(1) NOT NULL DEFAULT 0,
+
+  images_json LONGTEXT NULL,
+  image_url VARCHAR(500) NULL,
+  sizes_json LONGTEXT NULL,
+  colors_json LONGTEXT NULL,
+
+  material VARCHAR(255) NULL,
+  weight VARCHAR(100) NULL,
+  dimensions VARCHAR(100) NULL,
+  origin VARCHAR(100) NULL,
+  care TEXT NULL,
+  features TEXT NULL,
+
+  seo_title VARCHAR(255) NULL,
+  seo_description TEXT NULL,
+  keywords TEXT NULL,
+  image_alt VARCHAR(255) NULL,
+  tags TEXT NULL,
+  preparation VARCHAR(255) NULL,
+  allow_comments TINYINT(1) NOT NULL DEFAULT 1,
+  show_stock TINYINT(1) NOT NULL DEFAULT 1,
+
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_products_slug (slug),
+  KEY idx_products_active (is_active),
+  KEY idx_products_seller (seller_id),
+  KEY idx_products_category (category),
+  CONSTRAINT fk_products_seller FOREIGN KEY (seller_id)
+    REFERENCES sellers(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -383,7 +383,17 @@ export async function getRecommendedProductsForCategory(
 
     if (categoryTitle && categoryTitle !== 'همه محصولات' && categoryTitle !== 'همه') {
       const [matched]: any = await pool.query(
-        'SELECT `id`, `title`, `category`, `price`, `old_price`, `image_url` FROM `products` WHERE `is_active` = 1 AND `category` = ? ORDER BY `id` DESC LIMIT ?',
+        `SELECT
+           id,
+           title,
+           COALESCE(category, 'پوشاک') AS category,
+           price,
+           old_price,
+           COALESCE(image_url, JSON_UNQUOTE(JSON_EXTRACT(images_json, '$[0]'))) AS image_url
+         FROM products
+         WHERE is_active = 1 AND COALESCE(category, 'پوشاک') = ?
+         ORDER BY id DESC
+         LIMIT ?`,
         [categoryTitle, limit]
       );
       rows = matched || [];
@@ -392,7 +402,17 @@ export async function getRecommendedProductsForCategory(
     if (rows.length < limit) {
       const existingIds = rows.map((r) => Number(r.id));
       const [extra]: any = await pool.query(
-        'SELECT `id`, `title`, `category`, `price`, `old_price`, `image_url` FROM `products` WHERE `is_active` = 1 ORDER BY `id` DESC LIMIT ?',
+        `SELECT
+           id,
+           title,
+           COALESCE(category, 'پوشاک') AS category,
+           price,
+           old_price,
+           COALESCE(image_url, JSON_UNQUOTE(JSON_EXTRACT(images_json, '$[0]'))) AS image_url
+         FROM products
+         WHERE is_active = 1
+         ORDER BY id DESC
+         LIMIT ?`,
         [limit + existingIds.length]
       );
       for (const item of extra || []) {

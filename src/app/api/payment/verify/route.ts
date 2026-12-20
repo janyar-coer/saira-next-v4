@@ -1,72 +1,37 @@
+// src/app/api/payment/verify/route.ts
 import { NextResponse } from 'next/server';
-import { getPool } from '@/lib/db';
+import { getEnv } from '@/core/config/env';
+import { logger } from '@/core/logger/logger';
+import { paymentService } from '@/modules/payment/payment.service';
+
+function redirectToResult(status: 'success' | 'failed', orderCode?: string) {
+  const base = getEnv().APP_URL.replace(/\/+$/, '');
+  const url = new URL(`${base}/payment/result`);
+  url.searchParams.set('status', status);
+  if (orderCode) url.searchParams.set('orderCode', orderCode);
+  return NextResponse.redirect(url, 302);
+}
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
-  const trackId = String(searchParams.get('trackId') || '').trim();
-  const successParam = searchParams.get('success');
-  const orderId = Number(searchParams.get('orderId') || 0);
-  const orderCode = String(searchParams.get('orderCode') || '').trim();
 
-  const origin = (
-    process.env.APP_ORIGIN ||
-    process.env.NEXT_PUBLIC_SITE_URL ||
-    'https://sairashop.ir'
-  ).replace(/\/$/, '');
+  const trackId = searchParams.get('trackId');
+  const orderCode = searchParams.get('orderId');
 
   try {
-    const pool = getPool();
-
-    if (!trackId || successParam === '0') {
-      if (orderId) {
-        await pool
-          .query("UPDATE `orders` SET `status` = 'failed' WHERE `id` = ?", [orderId])
-          .catch(() => {});
-      }
-      return NextResponse.redirect(
-        `${origin}/?payment=failed&orderCode=${encodeURIComponent(orderCode)}`
-      );
-    }
-
-    const merchant = (process.env.ZIBAL_MERCHANT || 'zibal').trim();
-    const verifyRes = await fetch('https://gateway.zibal.ir/v1/verify', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
-        merchant,
-        trackId: Number(trackId),
-      }),
+    const result = await paymentService.verifyCallback({
+      orderCode,
+      trackId,
     });
 
-    const verifyData = await verifyRes.json();
-    const isSuccess = Number(verifyData?.result) === 100;
+    return redirectToResult(result.status, result.orderCode);
+  } catch (err) {
+    logger.error('Payment verify route error', {
+      message: err instanceof Error ? err.message : String(err),
+      orderCode,
+      trackId,
+    });
 
-    if (orderId) {
-      await pool
-        .query(
-          'UPDATE `orders` SET `status` = ?, `ref_id` = ? WHERE `id` = ?',
-          [
-            isSuccess ? 'paid' : 'failed',
-            String(verifyData?.refNumber || trackId),
-            orderId,
-          ]
-        )
-        .catch(() => {});
-    }
-
-    const targetUrl = isSuccess
-      ? `${origin}/?payment=success&orderCode=${encodeURIComponent(orderCode)}&refId=${encodeURIComponent(
-          String(verifyData?.refNumber || trackId)
-        )}`
-      : `${origin}/?payment=failed&orderCode=${encodeURIComponent(orderCode)}`;
-
-    return NextResponse.redirect(targetUrl);
-  } catch {
-    return NextResponse.redirect(
-      `${origin}/?payment=failed&orderCode=${encodeURIComponent(orderCode)}`
-    );
+    return redirectToResult('failed', orderCode ?? undefined);
   }
 }

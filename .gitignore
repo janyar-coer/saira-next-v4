@@ -1,3 +1,18 @@
-/.next
+# dependencies
 /node_modules
-/saira_v3_deploy.zip
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# env & secrets
+.env
+.env*.local
+.htaccess
+
+# archives & logs
+*.zip
+npm-debug.log*
