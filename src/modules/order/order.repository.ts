@@ -281,3 +281,51 @@ export async function findStalePendingOrders(
 
   return rows.map(toOrderDTO);
 }
+// ---------- Admin: list all orders ----------
+
+export interface ListAllOrdersFilter {
+  page: number;
+  limit: number;
+  status?: string;
+  paymentStatus?: string;
+}
+
+export async function listAllOrders(
+  filter: ListAllOrdersFilter,
+  executor: DbExecutor = getPool()
+): Promise<{ items: OrderDTO[]; total: number }> {
+  const conn = executor as PoolConnection;
+  const offset = (filter.page - 1) * filter.limit;
+
+  const conditions: string[] = [];
+  const params: any[] = [];
+
+  if (filter.status) {
+    conditions.push('status = ?');
+    params.push(filter.status);
+  }
+  if (filter.paymentStatus) {
+    conditions.push('payment_status = ?');
+    params.push(filter.paymentStatus);
+  }
+
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+
+  const [countRows] = await conn.execute<RowDataPacket[]>(
+    `SELECT COUNT(*) AS total FROM orders ${where}`,
+    params
+  );
+  const total = Number(countRows[0]?.total ?? 0);
+
+  const [rows] = await conn.execute<OrderRow[]>(
+    `SELECT id, order_code, user_id, subtotal, discount_amount, shipping_cost,
+            total_amount, shipping_method, payment_method, track_id,
+            status, payment_status, paid_at, created_at, updated_at
+     FROM orders ${where}
+     ORDER BY id DESC
+     LIMIT ? OFFSET ?`,
+    [...params, filter.limit, offset]
+  );
+
+  return { items: rows.map(toOrderDTO), total };
+}

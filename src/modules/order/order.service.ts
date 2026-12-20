@@ -27,7 +27,10 @@ import {
 } from './order.repository';
 import type { CreateOrderInput } from './order.schema';
 import type { OrderWithItemsDTO } from './order.types';
-
+import {
+  // ...قبلی‌ها...
+  listAllOrders,
+} from './order.repository';
 function generateOrderCode(): string {
   const now = Date.now();
   const rand = Math.floor(1000 + Math.random() * 9000);
@@ -352,5 +355,26 @@ export const orderService = {
     }
 
     return { expiredCount: orderIds.length, orderIds };
+  },
+    async listAllOrders(filter: {
+    page?: number;
+    limit?: number;
+    status?: string;
+    paymentStatus?: string;
+  }): Promise<{ items: OrderWithItemsDTO[]; total: number }> {
+    const { items: orders, total } = await listAllOrders({
+      page: filter.page ?? 1,
+      limit: filter.limit ?? 20,
+      status: filter.status,
+      paymentStatus: filter.paymentStatus,
+    });
+
+    const withItems: OrderWithItemsDTO[] = [];
+    for (const order of orders) {
+      const items = await findOrderItemsByOrderId(order.id);
+      withItems.push({ ...order, items });
+    }
+
+    return { items: withItems, total };
   },
 };
