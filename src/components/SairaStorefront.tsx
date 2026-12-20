@@ -16,6 +16,7 @@ import {
   Package,
   Phone,
   RotateCcw,
+  Ruler,
   Search,
   ShieldCheck,
   ShoppingBag,
@@ -27,7 +28,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-
+import SizeGuideModal, { type GuideTab } from '@/components/SizeGuideModal';
 interface ProductColor {
   name: string;
   hex: string;
@@ -218,7 +219,8 @@ export default function SairaStorefront({
   const [detailSize, setDetailSize] = useState('');
   const [detailColor, setDetailColor] = useState('');
   const [detailQty, setDetailQty] = useState(1);
-
+  const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
+  const [sizeGuideTab, setSizeGuideTab] = useState<GuideTab>('tshirt');
   const [authOpen, setAuthOpen] = useState(false);
   const [authStep, setAuthStep] = useState<1 | 2>(1);
   const [authPhone, setAuthPhone] = useState('');
@@ -303,20 +305,6 @@ export default function SairaStorefront({
     }
 
     setHydrated(true);
-
-    fetch('/api/store')
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.products?.length) setProducts(normalizeProducts(data.products));
-        if (data?.config) {
-          if (data.config.categories) setCategories(normalizeCategories(data.config.categories));
-          if (data.config.topbar_text) setTopbarText(data.config.topbar_text);
-          if (Array.isArray(data.config.hero_slides) && data.config.hero_slides[0]) {
-            setHeroSlide(data.config.hero_slides[0]);
-          }
-        }
-      })
-      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -343,11 +331,68 @@ export default function SairaStorefront({
       .catch(() => {});
   }, [user?.phone, user?.token]);
 
-  useEffect(() => {
-    if (!authOpen || authStep !== 2 || otpSeconds <= 0) return;
-    const t = setInterval(() => setOtpSeconds((s) => Math.max(0, s - 1)), 1000);
-    return () => clearInterval(t);
-  }, [authOpen, authStep, otpSeconds]);
+useEffect(() => {
+  if (!user?.phone) return;
+
+  fetch('/api/orders?limit=50', { credentials: 'include', cache: 'no-store' })
+    .then((r) => r.json())
+    .then((res) => {
+      const items = res?.items || res?.data?.items;
+      if (!Array.isArray(items) || items.length === 0) return;
+
+      const mapped: OrderItem[] = items.map((o: any) => {
+        const stMap: Record<string, { label: string; stage: number }> = {
+          pending: { label: 'در انتظار پرداخت', stage: 1 },
+          paid: { label: 'پرداخت شده — در حال آماده‌سازی', stage: 2 },
+          processing: { label: 'در حال پردازش', stage: 2 },
+          shipped: { label: 'ارسال شده', stage: 3 },
+          delivered: { label: 'تحویل شده', stage: 4 },
+          failed: { label: 'ناموفق', stage: 1 },
+          cancelled: { label: 'لغو شده', stage: 1 },
+        };
+        const st = stMap[o.status] || { label: o.status || 'ثبت شده', stage: 1 };
+
+        const shipNames: Record<string, string> = {
+          post: 'پست پیشتاز',
+          courier: 'ارسال سریع',
+          pickup: 'دریافت حضوری',
+        };
+        const payNames: Record<string, string> = {
+          zibal: 'پرداخت آنلاین زیبال',
+          cod: 'پرداخت هنگام تحویل',
+        };
+
+        return {
+          code: o.orderCode,
+          date: o.createdAt ? new Date(o.createdAt).toLocaleDateString('fa-IR') : '',
+          status: st.label,
+          stage: st.stage,
+          shippingName: shipNames[o.shippingMethod] || o.shippingMethod,
+          paymentName: payNames[o.paymentMethod] || o.paymentMethod,
+          subtotal: Number(o.subtotal),
+          discount: Number(o.discountAmount),
+          shipping: Number(o.shippingCost),
+          total: Number(o.totalAmount),
+          addressText: '',
+          items: Array.isArray(o.items)
+            ? o.items.map((it: any) => {
+                const prod = products.find((p) => p.id === Number(it.productId));
+                return {
+                  productId: Number(it.productId),
+                  name: prod?.name || `محصول #${it.productId}`,
+                  qty: Number(it.quantity),
+                  price: Number(it.unitPrice),
+                };
+              })
+            : [],
+        };
+      });
+
+      setOrders(mapped);
+    })
+    .catch(() => {});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [user?.phone]);
 
   const cartCount = useMemo(() => cart.reduce((s, i) => s + i.qty, 0), [cart]);
   const cartSubtotal = useMemo(
@@ -436,7 +481,19 @@ export default function SairaStorefront({
     setDetailColor(p.colors.length === 1 ? p.colors[0].name : '');
     setDetailQty(1);
   }
-
+  function detectSizeGuideTab(product: ProductItem | null): GuideTab {
+  if (!product) return 'tshirt';
+  const text = `${product.name} ${product.category}`;
+  if (text.includes('کفش') || text.includes('کتانی') || text.includes('بوت') || text.includes('صندل')) return 'shoes';
+  if (text.includes('کاپشن') || text.includes('پالتو')) return 'jacket';
+  if (text.includes('پیراهن')) return 'shirt';
+  if (text.includes('هودی') || text.includes('دورس') || text.includes('سویشرت')) return 'hoodie';
+  if (text.includes('تیشرت') || text.includes('تی شرت') || text.includes('پولو')) return 'tshirt';
+  if (text.includes('شلوار') || text.includes('پانتالون')) return 'pants';
+  if (text.includes('کت') && !text.includes('کتانی')) return 'jacket';
+  if (product.category === 'کیف و کفش') return 'shoes';
+  return 'tshirt';
+}
   function addDetailToCart() {
     if (!detailProduct || !detailSize || !detailColor) return;
     setCart((prev) => {
@@ -535,7 +592,8 @@ export default function SairaStorefront({
     setAuthLoading(true);
     setAuthError('');
     try {
-      const res = await fetch('/api/auth', {
+      const res = await fetch('/api/auth/verify', {
+  credentials: 'include',
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -549,11 +607,10 @@ export default function SairaStorefront({
         setAuthError(data.error || 'کد تأیید اشتباه یا منقضی شده است');
       } else {
         const loggedUser: UserProfile = {
-          name: user?.name || 'کاربر سایرا شاپ',
-          phone: authPhone.trim(),
-          email: user?.email || '',
-          token: data.token,
-        };
+  name: data?.user?.fullName || user?.name || 'کاربر سایرا شاپ',
+  phone: data?.user?.phone || authPhone.trim(),
+  email: data?.user?.email || user?.email || '',
+};
         setUser(loggedUser);
         setProfForm({
           name: loggedUser.name,
@@ -656,81 +713,117 @@ export default function SairaStorefront({
   }
 
   async function finalizeOrder() {
-    setSubmittingOrder(true);
-    const shipping = getShippingCost();
-    const total = Math.max(0, cartSubtotal - cartDiscount + shipping);
-    const fullAddress = `${chkAddr.province}، ${chkAddr.city}، ${chkAddr.address} (کد پستی: ${chkAddr.postal})`;
+  if (!cart.length) {
+    showToast('سبد خرید خالی است');
+    return;
+  }
+
+  const shipping = getShippingCost();
+  const total = Math.max(0, cartSubtotal - cartDiscount + shipping);
+  const fullAddress = `${chkAddr.province}، ${chkAddr.city}، ${chkAddr.address} (کد پستی: ${chkAddr.postal})`;
+
+  const apiShippingMethod =
+    shipMethod === 'express'
+      ? 'courier'
+      : shipMethod === 'pickup'
+      ? 'pickup'
+      : 'post';
+
+  const apiPaymentMethod = payMethod === 'online' ? 'zibal' : 'cod';
+
+  setSubmittingOrder(true);
+
+  try {
+    // ۱) ثبت سفارش در بک‌اند نسخه ۴
+    const createRes = await fetch('/api/orders', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: cart.map((c) => ({
+          productId: c.productId,
+          quantity: c.qty,
+        })),
+        shippingMethod: apiShippingMethod,
+        paymentMethod: apiPaymentMethod,
+        couponCode: coupon?.code || undefined,
+      }),
+    });
+
+    const createData = await createRes.json();
+    if (!createRes.ok || !createData?.ok) {
+      showToast(createData?.error || 'خطا در ثبت سفارش');
+      setSubmittingOrder(false);
+      return;
+    }
+
+    const created = createData.data || createData;
+    const orderId = Number(created.id);
+    const orderCode = created.orderCode || '';
+    const serverTotal = Number(created.totalAmount ?? total);
+
+    // ۲) اگر پرداخت آنلاین است، از درگاه زیبال توکن بگیر و ریدایرکت کن
+    if (payMethod === 'online') {
+      const payRes = await fetch('/api/payment', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId }),
+      });
+
+      const payData = await payRes.json();
+      const payUrl = payData?.paymentUrl || payData?.data?.paymentUrl;
+
+      if (payRes.ok && payData?.ok && payUrl) {
+        window.location.href = payUrl;
+        return;
+      }
+
+      showToast(payData?.error || 'خطا در ایجاد تراکنش پرداخت');
+      setSubmittingOrder(false);
+      return;
+    }
+
+    // ۳) پرداخت در محل — سفارش ثبت شده و تمام
     const orderItems = cart.map((item) => {
-      const p = products.find((x) => x.id === item.productId)!;
+      const p = products.find((x) => x.id === item.productId);
       return {
-        productId: p.id,
-        name: p.name,
+        productId: item.productId,
+        name: p?.name || `محصول #${item.productId}`,
         size: item.size,
         color: item.color,
         qty: item.qty,
-        price: p.price,
+        price: p?.price || 0,
       };
     });
 
-    try {
-      const res = await fetch('/api/payment', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerName: chkAddr.name,
-          customerPhone: chkAddr.phone,
-          customerAddress: fullAddress,
-          shippingMethod: getShippingLabel(),
-          paymentMethod: payMethod,
-          couponCode: coupon?.code || '',
-          subtotal: cartSubtotal,
-          discountAmount: cartDiscount,
-          shippingCost: shipping,
-          totalAmount: total,
-          items: orderItems,
-        }),
-      });
-      const data = await res.json();
+    const createdOrder: OrderItem = {
+      code: orderCode,
+      date: new Date().toLocaleDateString('fa-IR'),
+      status: 'ثبت شده (پرداخت در محل)',
+      stage: 2,
+      shippingName: getShippingLabel(),
+      paymentName: 'پرداخت هنگام تحویل',
+      subtotal: cartSubtotal,
+      discount: cartDiscount,
+      shipping: Math.max(0, serverTotal - (cartSubtotal - cartDiscount)),
+      total: serverTotal,
+      addressText: fullAddress,
+      items: orderItems,
+    };
 
-      if (payMethod === 'online' && data?.url) {
-        window.location.href = data.url;
-        return;
-      }
-
-      if (!res.ok || !data?.ok) {
-        showToast(data?.error || 'خطا در ثبت سفارش');
-        setSubmittingOrder(false);
-        return;
-      }
-
-      const createdOrder: OrderItem = {
-        code: data.orderCode || `SAIRA-${Math.floor(100000 + Math.random() * 900000)}`,
-        date: new Date().toLocaleDateString('fa-IR'),
-        status: payMethod === 'cod' ? 'ثبت شده (پرداخت در محل)' : 'در حال آماده‌سازی',
-        stage: 2,
-        shippingName: getShippingLabel(),
-        paymentName: payMethod === 'cod' ? 'پرداخت هنگام تحویل' : 'پرداخت آنلاین زیبال',
-        subtotal: cartSubtotal,
-        discount: cartDiscount,
-        shipping,
-        total,
-        addressText: fullAddress,
-        items: orderItems,
-      };
-
-      setOrders((prev) => [createdOrder, ...prev]);
-      setLastOrder(createdOrder);
-      setCart([]);
-      setCoupon(null);
-      setChkStep(4);
-      showToast('سفارش شما با موفقیت ثبت شد');
-    } catch {
-      showToast('خطا در ارتباط با سرور هنگام ثبت سفارش');
-    } finally {
-      setSubmittingOrder(false);
-    }
+    setOrders((prev) => [createdOrder, ...prev]);
+    setLastOrder(createdOrder);
+    setCart([]);
+    setCoupon(null);
+    setChkStep(4);
+    showToast('سفارش شما با موفقیت ثبت شد');
+  } catch {
+    showToast('خطا در ارتباط با سرور هنگام ثبت سفارش');
+  } finally {
+    setSubmittingOrder(false);
   }
-
+}
   return (
     <div className="pb-[calc(68px+env(safe-area-inset-bottom))] lg:pb-0">
       <div className="hidden md:block bg-[#304b3d] text-white text-[11px] py-2 px-4 text-center">
@@ -2418,10 +2511,23 @@ export default function SairaStorefront({
                 <p className="text-xs text-[#898d85] leading-loose mb-5">{detailProduct.desc}</p>
 
                 <div className="mb-4">
-                  <div className="flex justify-between text-xs mb-2">
-                    <strong>انتخاب سایز</strong>
-                    <span className="text-[#898d85]">{detailSize || 'انتخاب نشده'}</span>
-                  </div>
+  <div className="flex justify-between items-center text-xs mb-2">
+    <strong>انتخاب سایز</strong>
+    <div className="flex items-center gap-2">
+      <span className="text-[#898d85]">{detailSize || 'انتخاب نشده'}</span>
+      <button
+        type="button"
+        onClick={() => {
+          setSizeGuideTab(detectSizeGuideTab(detailProduct));
+          setSizeGuideOpen(true);
+        }}
+        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#304b3d] hover:underline"
+      >
+        <Ruler className="w-3.5 h-3.5" />
+        راهنمای سایز
+      </button>
+    </div>
+  </div>
                   <div className="flex flex-wrap gap-2">
                     {detailProduct.sizes.map((s) => (
                       <button
@@ -2804,8 +2910,14 @@ export default function SairaStorefront({
           {toastMsg}
         </div>
       )}
+            <SizeGuideModal
+        open={sizeGuideOpen}
+        onClose={() => setSizeGuideOpen(false)}
+        defaultTab={sizeGuideTab}
+      />
     </div>
   );
+  
 }
 
 function ProductCard({
@@ -2906,31 +3018,51 @@ function normalizeCategories(raw: any): CategoryItem[] {
 function normalizeProducts(raw: any): ProductItem[] {
   if (!Array.isArray(raw) || !raw.length) return FALLBACK_PRODUCTS;
   return raw.map((p: any, idx: number) => {
-    let sizes = ['S', 'M', 'L', 'XL'];
-    if (Array.isArray(p.sizes) && p.sizes.length) sizes = p.sizes;
-    else if (typeof p.sizes === 'string') {
+    // ---- سایزها از sizes_json یا sizes ----
+    let sizes: string[] = ['S', 'M', 'L', 'XL'];
+    const rawSizes = p.sizes_json ?? p.sizes;
+    if (Array.isArray(rawSizes) && rawSizes.length) {
+      sizes = rawSizes;
+    } else if (typeof rawSizes === 'string') {
       try {
-        const parsed = JSON.parse(p.sizes);
+        const parsed = JSON.parse(rawSizes);
         if (Array.isArray(parsed) && parsed.length) sizes = parsed;
       } catch {}
     }
 
+    // ---- رنگ‌ها از colors_json یا colors ----
     let colors: ProductColor[] = [
       { name: 'مشکی', hex: '#242524' },
       { name: 'سبز', hex: '#304b3d' },
     ];
-    if (Array.isArray(p.colors) && p.colors.length) {
-      colors = p.colors.map((c: any) =>
-        typeof c === 'string' ? { name: c, hex: '#304b3d' } : c
+    const rawColors = p.colors_json ?? p.colors;
+    if (Array.isArray(rawColors) && rawColors.length) {
+      colors = rawColors.map((c: any) =>
+        typeof c === 'string'
+          ? { name: c, hex: '#304b3d' }
+          : { name: c.name || c.color || String(c), hex: c.hex || '#304b3d' }
       );
-    } else if (typeof p.colors === 'string') {
+    } else if (typeof rawColors === 'string') {
       try {
-        const parsed = JSON.parse(p.colors);
+        const parsed = JSON.parse(rawColors);
         if (Array.isArray(parsed) && parsed.length) {
           colors = parsed.map((c: any) =>
-            typeof c === 'string' ? { name: c, hex: '#304b3d' } : c
+            typeof c === 'string'
+              ? { name: c, hex: '#304b3d' }
+              : { name: c.name || c.color || String(c), hex: c.hex || '#304b3d' }
           );
         }
+      } catch {}
+    }
+
+    // ---- تصویر اصلی از images آرایه، images_json یا image_url ----
+    let image = p.image_url || p.image || '/uploads/pic/hero.webp';
+    if (Array.isArray(p.images) && p.images[0]) {
+      image = p.images[0];
+    } else if (typeof p.images_json === 'string') {
+      try {
+        const parsed = JSON.parse(p.images_json);
+        if (Array.isArray(parsed) && parsed[0]) image = parsed[0];
       } catch {}
     }
 
@@ -2940,13 +3072,14 @@ function normalizeProducts(raw: any): ProductItem[] {
       category: p.category || 'پوشاک',
       price: Number(p.price || 0),
       oldPrice: Number(p.old_price || p.oldPrice || 0),
-      image: p.image_url || p.image || '/uploads/pic/hero.webp',
+      image,
       colors,
       sizes,
       popular: Number(p.sales_count || p.popular || 80 - idx),
       newest: Number(p.id || idx + 1),
       rating: '۴.۹',
       desc:
+        p.short_desc ||
         p.description ||
         p.desc ||
         'محصول باکیفیت از کالکشن سایرا شاپ با دوخت و طراحی استاندارد.',

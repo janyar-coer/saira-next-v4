@@ -26,16 +26,10 @@ export const createOrderSchema = z.object({
   paymentMethod: z
     .enum([PaymentMethod.ZIBAL, PaymentMethod.COD])
     .default(PaymentMethod.ZIBAL),
-  discountAmount: z.coerce
-    .number()
-    .int()
-    .nonnegative('مبلغ تخفیف نمی‌تواند منفی باشد')
-    .default(0),
-  shippingCost: z.coerce
-    .number()
-    .int()
-    .nonnegative('هزینه ارسال نمی‌تواند منفی باشد')
-    .default(0),
+  couponCode: z.string().trim().max(50).optional(),
+  // این دو فقط برای سازگاری پذیرفته می‌شوند ولی در سرور نادیده گرفته می‌شوند
+  discountAmount: z.coerce.number().int().nonnegative().default(0),
+  shippingCost: z.coerce.number().int().nonnegative().default(0),
 });
 
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;

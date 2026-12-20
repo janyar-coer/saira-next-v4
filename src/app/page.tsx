@@ -28,8 +28,19 @@ export default async function HomePage() {
       'SELECT config_key, config_value FROM store_config'
     );
     config = Object.fromEntries(
-      (cfgRows || []).map((r: any) => [r.config_key, r.config_value])
-    );
+  (cfgRows || []).map((r: any) => {
+    const v = r.config_value;
+    let parsed: any = v;
+    if (typeof v === 'string' && (v.trim().startsWith('[') || v.trim().startsWith('{'))) {
+      try {
+        parsed = JSON.parse(v);
+      } catch {
+        parsed = v;
+      }
+    }
+    return [r.config_key, parsed];
+  })
+);
 
     const [prodRows]: any = await pool.query(
       'SELECT * FROM products WHERE is_active = 1 ORDER BY id DESC LIMIT 60'

@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense } from 'react';
+import { Suspense, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 
@@ -10,6 +10,19 @@ function ResultContent() {
   const orderCode =
     params.get('orderCode') || params.get('order') || '---';
   const isSuccess = status === 'success';
+
+  useEffect(() => {
+    if (!isSuccess) return;
+    try {
+      const saved = localStorage.getItem('sairashop_v3_state');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        parsed.cart = [];
+        parsed.coupon = null;
+        localStorage.setItem('sairashop_v3_state', JSON.stringify(parsed));
+      }
+    } catch {}
+  }, [isSuccess]);
 
   return (
     <div className="max-w-md w-full bg-white rounded-3xl shadow-xl border border-slate-100 p-8 text-center">

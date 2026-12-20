@@ -6,9 +6,7 @@ import BaleIcon from '@/components/BaleIcon';
 
 export const BALE_SUPPORT_URL = 'https://ble.ir/sairasupport';
 
-type GuideTab = 'tshirt' | 'shirt' | 'hoodie' | 'jacket' | 'pants' | 'shoes';
-
-interface SizeRow {
+export type GuideTab = 'tshirt' | 'shirt' | 'hoodie' | 'jacket' | 'pants' | 'shoes';interface SizeRow {
   size: string;
   col1: string;
   col2: string;
