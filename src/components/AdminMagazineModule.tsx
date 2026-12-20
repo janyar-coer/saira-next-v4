@@ -303,7 +303,7 @@ export default function AdminMagazineModule({
             <select
               value={form.category_slug}
               onChange={(e) => setForm({ ...form, category_slug: e.target.value })}
-              className="w-full h-11 border border-[#e8ece7] bg-[#fcfcfa] rounded-xl px-3 text-xs bg-white outline-none focus:border-[#304b3d]"
+              className="w-full h-11 border border-[#e8ece7]  rounded-xl px-3 text-xs bg-white outline-none focus:border-[#304b3d]"
             >
               <option value="buying-guide">راهنمای خرید و سایز</option>
               <option value="style-guide">استایل و ست کردن</option>
@@ -316,7 +316,7 @@ export default function AdminMagazineModule({
             <select
               value={form.related_product_category}
               onChange={(e) => setForm({ ...form, related_product_category: e.target.value })}
-              className="w-full h-11 border border-[#e8ece7] bg-[#fcfcfa] rounded-xl px-3 text-xs bg-white outline-none focus:border-[#304b3d]"
+              className="w-full h-11 border border-[#e8ece7]  rounded-xl px-3 text-xs bg-white outline-none focus:border-[#304b3d]"
             >
               <option value="همه محصولات">همه محصولات</option>
               <option value="زنانه">زنانه</option>
@@ -332,7 +332,7 @@ export default function AdminMagazineModule({
             <select
               value={form.is_published}
               onChange={(e) => setForm({ ...form, is_published: Number(e.target.value) })}
-              className="w-full h-11 border border-[#e8ece7] bg-[#fcfcfa] rounded-xl px-3 text-xs bg-white outline-none focus:border-[#304b3d]"
+              className="w-full h-11 border border-[#e8ece7]  rounded-xl px-3 text-xs bg-white outline-none focus:border-[#304b3d]"
             >
               <option value={1}>منتشرشده در مجله</option>
               <option value={0}>پیش‌نویس (عدم نمایش عمومی)</option>

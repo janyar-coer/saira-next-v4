@@ -16,3 +16,4 @@
 # archives & logs
 *.zip
 npm-debug.log*
+tsconfig.tsbuildinfo
