@@ -1,41 +1,44 @@
-import { NextResponse } from 'next/server';
-import { mkdir, writeFile } from 'fs/promises';
+// src/app/api/seller/upload/route.ts
+import { writeFile, mkdir } from 'fs/promises';
 import path from 'path';
+import { ok, handleError } from '@/core/http/api-response';
+import { AppError } from '@/core/http/app-error';
+import { requireUser } from '@/modules/auth/auth.guard';
+import { findSellerByUserId } from '@/modules/seller/seller.repository';
+
+async function requireSellerOrAdmin() {
+  const user = await requireUser();
+  if (user.role === 'admin') return user;
+
+  const seller = await findSellerByUserId(user.id);
+  if (!seller || seller.status !== 'approved') {
+    throw new AppError('دسترسی لازم را ندارید', 403, 'FORBIDDEN');
+  }
+  return user;
+}
 
 export async function POST(req: Request) {
   try {
+    await requireSellerOrAdmin();
+
     const formData = await req.formData();
     const file = formData.get('file') as File | null;
+    if (!file) throw AppError.badRequest('فایلی انتخاب نشده است');
 
-    if (!file) {
-      return NextResponse.json({ ok: false, error: 'فایلی ارسال نشده است' }, { status: 400 });
-    }
+    const bytes = await file.arrayBuffer();
+    const buffer = Buffer.from(bytes);
 
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
-    if (!allowedTypes.includes(file.type)) {
-      return NextResponse.json(
-        { ok: false, error: 'فقط فرمت JPG، PNG یا WEBP مجاز است' },
-        { status: 400 }
-      );
-    }
+    const ext = path.extname(file.name) || '.jpg';
+    const fileName = `${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2, 7)}${ext}`;
 
-    const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
-    const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'products');
+    const uploadDir = path.join(process.cwd(), 'public', 'uploads');
     await mkdir(uploadDir, { recursive: true });
+    await writeFile(path.join(uploadDir, fileName), buffer);
 
-    const fileName = `prod-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
-    const filePath = path.join(uploadDir, fileName);
-    const buffer = Buffer.from(await file.arrayBuffer());
-    await writeFile(filePath, buffer);
-
-    return NextResponse.json({
-      ok: true,
-      url: `/uploads/products/${fileName}`,
-    });
-  } catch (err: any) {
-    return NextResponse.json(
-      { ok: false, error: err.message || 'خطا در آپلود تصویر' },
-      { status: 500 }
-    );
+    return ok({ url: `/uploads/${fileName}` });
+  } catch (err) {
+    return handleError(err);
   }
 }

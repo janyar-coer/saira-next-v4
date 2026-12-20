@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useEffect, useState } from 'react';
 import {
@@ -38,6 +38,12 @@ interface MagazineArticleForm {
   sections: ArticleSectionForm[];
 }
 
+const CATEGORY_TITLES: Record<string, string> = {
+  'buying-guide': 'راهنمای خرید و سایز',
+  'style-guide': 'استایل و ست کردن',
+  'fashion-news': 'اخبار مد و فشن',
+};
+
 const emptyArticleForm = (): MagazineArticleForm => ({
   slug: '',
   title: '',
@@ -60,8 +66,13 @@ const faNum = (n: number | string) => Math.round(Number(n) || 0).toLocaleString(
 export default function AdminMagazineModule({
   onNotify,
 }: {
-  onNotify: (msg: string) => void;
+  onNotify?: (msg: string) => void;
 }) {
+  const notify = (msg: string) => {
+    if (onNotify) onNotify(msg);
+    else console.log('[Magazine]', msg);
+  };
+
   const [articles, setArticles] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -72,15 +83,15 @@ export default function AdminMagazineModule({
   async function fetchArticles() {
     setLoading(true);
     try {
-      const res = await fetch('/api/panel/magazine', { cache: 'no-store' });
+      const res = await fetch('/api/admin/magazine', { cache: 'no-store' });
       const data = await res.json();
       if (res.ok && data.ok && Array.isArray(data.articles)) {
         setArticles(data.articles);
       } else {
-        onNotify(data.error || 'خطا در دریافت لیست مقالات');
+        notify(data.error || 'خطا در دریافت لیست مقالات');
       }
     } catch {
-      onNotify('خطا در ارتباط با سرور');
+      notify('خطا در ارتباط با سرور');
     } finally {
       setLoading(false);
     }
@@ -88,6 +99,7 @@ export default function AdminMagazineModule({
 
   useEffect(() => {
     fetchArticles();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function startCreateNew() {
@@ -127,17 +139,17 @@ export default function AdminMagazineModule({
   async function handleDelete(id: number) {
     if (!confirm('این مقاله از مجله سایرا حذف شود؟')) return;
     try {
-      const res = await fetch(`/api/panel/magazine?id=${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/admin/magazine?id=${id}`, { method: 'DELETE' });
       const data = await res.json();
       if (res.ok && data.ok) {
-        onNotify('مقاله با موفقیت حذف شد');
+        notify('مقاله با موفقیت حذف شد');
         if (editingId === id) startCreateNew();
         await fetchArticles();
       } else {
-        onNotify(data.error || 'خطا در حذف مقاله');
+        notify(data.error || 'خطا در حذف مقاله');
       }
     } catch {
-      onNotify('خطا در ارتباط با سرور');
+      notify('خطا در ارتباط با سرور');
     }
   }
 
@@ -152,9 +164,9 @@ export default function AdminMagazineModule({
       const data = await res.json();
       if (res.ok && data.ok && data.url) {
         setForm((prev) => ({ ...prev, cover_image: data.url }));
-        onNotify('تصویر شاخص مقاله آپلود شد');
+        notify('تصویر شاخص مقاله آپلود شد');
       } else {
-        onNotify(data.error || 'خطا در آپلود تصویر');
+        notify(data.error || 'خطا در آپلود تصویر');
       }
     } finally {
       setUploading(false);
@@ -190,29 +202,40 @@ export default function AdminMagazineModule({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form.title.trim() || !form.excerpt.trim()) {
-      onNotify('عنوان مقاله و چکیده را وارد کنید');
+      notify('عنوان مقاله و چکیده را وارد کنید');
       return;
     }
 
     setSaving(true);
     try {
       const method = editingId ? 'PUT' : 'POST';
-      const payload = editingId ? { ...form, id: editingId } : form;
-      const res = await fetch('/api/panel/magazine', {
+      const payload = {
+        ...form,
+        category_title:
+          CATEGORY_TITLES[form.category_slug] || 'استایل و ست کردن',
+        is_published: Boolean(form.is_published),
+        ...(editingId ? { id: editingId } : {}),
+      };
+
+      const res = await fetch('/api/admin/magazine', {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        onNotify(data.error || 'خطا در ذخیره مقاله');
+        notify(data.error || 'خطا در ذخیره مقاله');
       } else {
-        onNotify(editingId ? 'مقاله ویرایش و ذخیره شد' : 'مقاله جدید در مجله ثبت شد');
+        notify(
+          editingId
+            ? 'مقاله ویرایش و ذخیره شد'
+            : 'مقاله جدید در مجله ثبت شد'
+        );
         startCreateNew();
         await fetchArticles();
       }
     } catch {
-      onNotify('خطا در ارتباط با سرور');
+      notify('خطا در ارتباط با سرور');
     } finally {
       setSaving(false);
     }
@@ -220,7 +243,10 @@ export default function AdminMagazineModule({
 
   return (
     <div className="space-y-5">
-      <form onSubmit={handleSubmit} className="bg-white border border-[#e8ece7] rounded-2xl p-5 space-y-5">
+      <form
+        onSubmit={handleSubmit}
+        className="bg-white border border-[#e8ece7] rounded-2xl p-5 space-y-5"
+      >
         <div className="flex flex-wrap justify-between items-center gap-2 border-b border-[#e8ece7] pb-3.5">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-[#eaf0eb] text-[#304b3d] grid place-items-center">
@@ -228,7 +254,9 @@ export default function AdminMagazineModule({
             </div>
             <div>
               <h2 className="text-sm font-extrabold m-0">
-                {editingId ? `ویرایش مقاله #${faNum(editingId)}` : 'افزودن مقاله جدید به مجله سایرا'}
+                {editingId
+                  ? `ویرایش مقاله #${faNum(editingId)}`
+                  : 'افزودن مقاله جدید به مجله سایرا'}
               </h2>
               <p className="text-[11px] text-[#929991] mt-0.5">
                 اطلاعات مقاله، سئو، تصویر شاخص، بخش‌های متن و پیشنهاد محصول مرتبط را تکمیل کنید.
@@ -497,7 +525,13 @@ export default function AdminMagazineModule({
             className="h-11 px-6 rounded-xl bg-[#304b3d] hover:bg-[#22382d] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
           >
             <Save className="w-4 h-4" />
-            <span>{saving ? 'در حال ذخیره...' : editingId ? 'ذخیره ویرایش مقاله' : 'انتشار / ثبت مقاله'}</span>
+            <span>
+              {saving
+                ? 'در حال ذخیره...'
+                : editingId
+                ? 'ذخیره ویرایش مقاله'
+                : 'انتشار / ثبت مقاله'}
+            </span>
           </button>
           <button
             type="button"

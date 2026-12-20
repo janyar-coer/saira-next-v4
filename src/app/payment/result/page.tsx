@@ -7,8 +7,8 @@ import Link from 'next/link';
 function ResultContent() {
   const params = useSearchParams();
   const status = params.get('status');
-  const order = params.get('order') || '---';
-  const ref = params.get('ref') || '---';
+  const orderCode =
+    params.get('orderCode') || params.get('order') || '---';
   const isSuccess = status === 'success';
 
   return (
@@ -41,14 +41,10 @@ function ResultContent() {
       <div className="bg-slate-50 rounded-2xl p-4 mb-6 space-y-3 text-sm border border-slate-100">
         <div className="flex justify-between items-center">
           <span className="text-slate-500">شماره سفارش:</span>
-          <span className="font-bold text-slate-800 dir-ltr">{order}</span>
+          <span className="font-bold text-slate-800" dir="ltr">
+            {orderCode}
+          </span>
         </div>
-        {isSuccess && (
-          <div className="flex justify-between items-center border-t border-slate-200/70 pt-3">
-            <span className="text-slate-500">کد رهگیری بانکی:</span>
-            <span className="font-bold text-emerald-700 dir-ltr">{ref}</span>
-          </div>
-        )}
       </div>
 
       <Link
