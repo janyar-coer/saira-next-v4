@@ -9,108 +9,75 @@ const TIMEOUT_MS = 10_000;
 export const melipayamakProvider = {
   async sendOtp(phone: string, code: string): Promise<MelipayamakSendResult> {
     const env = getEnv();
-    const apiKey = env.MELIPAYAMAK_API_KEY.trim();
-    const bodyId = Number(env.MELIPAYAMAK_OTP_BODY_ID);
+    const token = env.MELIPAYAMAK_CONSOLE_TOKEN.trim();
+    const withId = env.MELIPAYAMAK_OTP_WITH;
 
-    if (!apiKey || !Number.isFinite(bodyId) || bodyId <= 0) {
-      logger.error('Melipayamak config missing', {
-        hasApiKey: Boolean(apiKey),
-        bodyId,
-      });
-      throw new AppError(
-        'تنظیمات سامانه پیامک ناقص است',
-        500,
-        'SMS_CONFIG_ERROR'
-      );
+    if (!token) {
+      logger.error('Melipayamak console token missing');
+      throw new AppError('تنظیمات سامانه پیامک ناقص است', 500, 'SMS_CONFIG_ERROR');
     }
 
-    const endpoint = `https://console.melipayamak.com/api/send/shared/${encodeURIComponent(
-      apiKey
-    )}`;
+    const endpoint = `https://console.melipayamak.com/api/send/otp/${encodeURIComponent(token)}`;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
     try {
+      const body: Record<string, unknown> = { to: phone };
+      if (withId) body.with = withId;
+
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          bodyId,
-          to: phone,
-          args: [code],
-        }),
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(body),
         signal: controller.signal,
         cache: 'no-store',
       });
 
       const rawText = await res.text();
       let parsed: any = null;
-      try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        parsed = { raw: rawText };
-      }
+      try { parsed = JSON.parse(rawText); } catch { parsed = { raw: rawText }; }
 
-      const recId = parsed?.recId ?? null;
-      const statusStr = String(parsed?.status ?? '').toLowerCase();
+      const status = parsed?.status;
+      const recCode = parsed?.code;
 
-      const isSuccess =
-        res.ok &&
-        ((recId !== null && Number(recId) > 0) ||
-          statusStr === 'ok' ||
-          parsed?.status === 1);
+      // موفقیت وقتی status صفر/خالی نباشد و code وجود داشته باشد
+      const isSuccess = res.ok && Boolean(recCode) && status !== 'خطا';
 
       if (!isSuccess) {
         const errorMessage =
-          typeof parsed?.status === 'string'
-            ? parsed.status
-            : typeof parsed?.message === 'string'
-              ? parsed.message
-              : `خطا در ارسال پیامک (HTTP ${res.status})`;
+          typeof status === 'string' && status
+            ? status
+            : `خطا در ارسال پیامک (HTTP ${res.status})`;
 
-        logger.error('Melipayamak send failed', {
+        logger.error('Melipayamak OTP failed', {
           httpStatus: res.status,
-          bodyId,
           response: parsed,
+          phone: phone.replace(/^(\d{4})\d{5}(\d{2})$/, '$1*****$2'), // ماسک شماره
         });
 
         return {
           success: false,
           httpStatus: res.status,
           rawResponse: parsed,
-          recId,
+          recId: recCode ? String(recCode) : null,
           errorMessage,
         };
       }
 
-      logger.info('Melipayamak OTP sent', {
-        bodyId,
-        recId: recId !== null ? String(recId) : null,
-        httpStatus: res.status,
-      });
-
+      logger.info('Melipayamak OTP sent', { recId: String(recCode) });
       return {
         success: true,
         httpStatus: res.status,
         rawResponse: parsed,
-        recId,
+        recId: String(recCode),
       };
     } catch (err) {
       if (err instanceof AppError) throw err;
-
       logger.error('Melipayamak network error', {
         message: err instanceof Error ? err.message : String(err),
       });
-
-      throw new AppError(
-        'ارتباط با سامانه پیامک برقرار نشد',
-        502,
-        'SMS_GATEWAY_UNAVAILABLE'
-      );
+      throw new AppError('ارتباط با سامانه پیامک برقرار نشد', 502, 'SMS_GATEWAY_UNAVAILABLE');
     } finally {
       clearTimeout(timer);
     }
