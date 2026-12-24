@@ -42,8 +42,6 @@ export async function findSellerById(
   return rows.length ? toSellerDTO(rows[0]) : null;
 }
 
-// ---------- Admin: sellers ----------
-
 export async function listSellers(
   filter: { page: number; limit: number; status?: string },
   conn?: PoolConnection
@@ -53,12 +51,10 @@ export async function listSellers(
 
   const conditions: string[] = [];
   const params: any[] = [];
-
   if (filter.status) {
     conditions.push('status = ?');
     params.push(filter.status);
   }
-
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
   const [countRows] = await executor.execute<RowDataPacket[]>(
@@ -74,8 +70,19 @@ export async function listSellers(
      LIMIT ? OFFSET ?`,
     [...params, filter.limit, offset]
   );
-
   return { items: rows.map(toSellerDTO), total };
+}
+
+export async function insertSeller(
+  conn: PoolConnection,
+  input: { userId: number; shopName: string; status: SellerStatus }
+): Promise<number> {
+  const [result] = await conn.execute<ResultSetHeader>(
+    `INSERT INTO sellers (user_id, shop_name, status)
+     VALUES (?, ?, ?)`,
+    [input.userId, input.shopName, input.status]
+  );
+  return result.insertId;
 }
 
 export async function updateSellerStatus(
@@ -86,6 +93,29 @@ export async function updateSellerStatus(
   const [result] = await conn.execute<ResultSetHeader>(
     `UPDATE sellers SET status = ? WHERE id = ?`,
     [status, sellerId]
+  );
+  return result.affectedRows === 1;
+}
+
+export async function updateSellerShopName(
+  conn: PoolConnection,
+  sellerId: number,
+  shopName: string
+): Promise<boolean> {
+  const [result] = await conn.execute<ResultSetHeader>(
+    `UPDATE sellers SET shop_name = ? WHERE id = ?`,
+    [shopName, sellerId]
+  );
+  return result.affectedRows === 1;
+}
+
+export async function deleteSeller(
+  conn: PoolConnection,
+  sellerId: number
+): Promise<boolean> {
+  const [result] = await conn.execute<ResultSetHeader>(
+    `DELETE FROM sellers WHERE id = ?`,
+    [sellerId]
   );
   return result.affectedRows === 1;
 }

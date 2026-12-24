@@ -1,4 +1,5 @@
 // src/app/api/orders/route.ts
+import { assertSameOrigin } from '@/core/http/origin-guard';
 import { z } from 'zod';
 import { ok, handleError } from '@/core/http/api-response';
 import { getOptionalUser, requireUser } from '@/modules/auth/auth.guard';
@@ -28,6 +29,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    assertSameOrigin(req);
     const body = createOrderSchema.parse(await req.json());
     const user = await getOptionalUser();
 

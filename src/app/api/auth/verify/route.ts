@@ -1,21 +1,25 @@
-// src/app/api/auth/verify/route.ts
-import { z } from 'zod';
 import { ok, handleError } from '@/core/http/api-response';
+import { assertSameOrigin } from '@/core/http/origin-guard';
+import { verifyStoreOtpSchema } from '@/modules/auth/auth.schema';
 import { authService } from '@/modules/auth/auth.service';
-import { setSessionCookie } from '@/modules/auth/auth.session';
-
-const bodySchema = z.object({
-  phone: z.string().min(1),
-  code: z.string().length(5, 'کد تایید باید ۵ رقمی باشد'),
-  challenge: z.string().min(10),
-});
+import { setStoreSessionCookie } from '@/modules/auth/auth.session';
 
 export async function POST(req: Request) {
   try {
-    const body = bodySchema.parse(await req.json());
-    const { user, token } = await authService.verifyOtpAndLogin(body);
-    setSessionCookie(token);
-    return ok({ user });
+    assertSameOrigin(req);
+    const body = verifyStoreOtpSchema.parse(await req.json());
+    const { user, token } = await authService.verifyOtpAndLoginStore(body);
+    setStoreSessionCookie(token);
+    // نقش واقعی به فروشگاه افشا نمی‌شود
+    return ok({
+      user: {
+        id: user.id,
+        phone: user.phone,
+        fullName: user.fullName,
+        email: user.email,
+        role: 'customer',
+      },
+    });
   } catch (err) {
     return handleError(err);
   }

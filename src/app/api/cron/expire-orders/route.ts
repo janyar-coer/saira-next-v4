@@ -16,13 +16,13 @@ async function handler(req: Request) {
     }
 
     const { searchParams } = new URL(req.url);
-    const minutesRaw = Number(searchParams.get('minutes') ?? 20);
-    const minutes =
-      Number.isFinite(minutesRaw) && minutesRaw > 0
-        ? Math.min(minutesRaw, 1440)
-        : 20;
+    const limitRaw = Number(searchParams.get('limit') ?? 100);
+    const limit =
+      Number.isFinite(limitRaw) && limitRaw > 0
+        ? Math.min(limitRaw, 500)
+        : 100;
 
-    const result = await orderService.expireStalePendingOrders(minutes);
+    const result = await orderService.expireStalePendingOrders(limit);
     return ok(result);
   } catch (err) {
     return handleError(err);

@@ -1,30 +1,26 @@
 // src/modules/sms/sms.service.ts
 import { AppError } from '@/core/http/app-error';
 import { logger } from '@/core/logger/logger';
+import { getRequestMeta } from '@/core/security/audit';
+import { checkInMemoryRateLimit } from '@/core/security/rate-limit';
 import {
-  createOtpChallenge,
   isValidIranMobile,
   normalizePhone,
-  verifyOtpChallenge,
+  storeOtp,
 } from '@/modules/auth/otp-challenge';
 import { melipayamakProvider } from './melipayamak.provider';
 import type { SendOtpResult } from './sms.types';
 
-const OTP_TTL_SECONDS = 180;
-
-// محدودیت ساده ارسال مجدد در حافظه (برای جلوگیری از اسپم)
-const lastSendAt = new Map<string, number>();
-const RESEND_COOLDOWN_MS = 60 * 1000;
-
 export const smsService = {
-  async sendOtp(phoneInput: string): Promise<SendOtpResult> {
+  async sendOtp(phoneInput: string, req?: Request): Promise<SendOtpResult> {
     const phone = normalizePhone(phoneInput);
     if (!isValidIranMobile(phone)) {
       throw AppError.badRequest('شماره موبایل معتبر نیست');
     }
 
-    const last = lastSendAt.get(phone) ?? 0;
-    if (Date.now() - last < RESEND_COOLDOWN_MS) {
+    // محدودیت نرخ ارسال در حافظه: هر شماره در ۶۰ ثانیه، حداکثر ۱ بار
+    const rl = checkInMemoryRateLimit(`otp:${phone}`, 1, 60 * 1000);
+    if (!rl.allowed) {
       throw new AppError(
         'لطفاً کمی بعد دوباره برای دریافت کد تلاش کنید',
         429,
@@ -32,10 +28,9 @@ export const smsService = {
       );
     }
 
-    const code = Math.floor(10000 + Math.random() * 90000).toString();
-
-    const result = await melipayamakProvider.sendOtp(phone, code);
-    if (!result.success) {
+    // ارسال از طریق کنسول ملی‌پیامک — کد ۵ رقمی در پاسخ برمی‌گردد
+    const result = await melipayamakProvider.sendOtp(phone, '');
+    if (!result.success || !result.recId) {
       throw new AppError(
         result.errorMessage || 'خطا در ارسال پیامک',
         502,
@@ -43,35 +38,20 @@ export const smsService = {
       );
     }
 
-    lastSendAt.set(phone, Date.now());
+    const code = String(result.recId).trim();
+
+    const meta = req ? getRequestMeta(req) : { ip: null, userAgent: null };
+    const challenge = await storeOtp({
+      phone,
+      code,
+      ip: meta.ip,
+      userAgent: meta.userAgent,
+    });
 
     if (process.env.NODE_ENV !== 'production') {
       logger.info('[DEV OTP]', { phone, code });
     }
 
-    const challenge = createOtpChallenge(phone, code);
-    return { challenge, expiresInSeconds: OTP_TTL_SECONDS };
-  },
-
-  verifyOtp(phoneInput: string, codeInput: string, challenge: string): string {
-    const phone = normalizePhone(phoneInput);
-    const code = String(codeInput ?? '').trim();
-
-    if (!isValidIranMobile(phone)) {
-      throw AppError.badRequest('شماره موبایل معتبر نیست');
-    }
-    if (!/^\d{5}$/.test(code)) {
-      throw AppError.badRequest('کد تایید باید ۵ رقمی باشد');
-    }
-
-    const payload = verifyOtpChallenge(challenge);
-    if (payload.phone !== phone) {
-      throw AppError.badRequest('شماره موبایل با چالش مطابقت ندارد');
-    }
-    if (payload.code !== code) {
-      throw AppError.badRequest('کد تایید نادرست است');
-    }
-
-    return phone;
+    return { challenge, expiresInSeconds: 180 };
   },
 };
