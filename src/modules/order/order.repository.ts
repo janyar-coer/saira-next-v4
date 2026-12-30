@@ -54,18 +54,7 @@ export interface InsertOrderData {
   paymentMethod: PaymentMethodType;
   status: OrderStatusType;
   paymentStatus: PaymentStatusType;
-  reservationExpiresAt: Date;
-}
-
-export interface InsertOrderItemData {
-  productId: number;
-  skuId: number;
-  productTitle: string | null;
-  size: string;
-  color: string;
-  quantity: number;
-  unitPrice: number;
-  totalPrice: number;
+  reservationExpiryMinutes: number;
 }
 
 export async function insertOrder(
@@ -80,7 +69,8 @@ export async function insertOrder(
        subtotal, discount_amount, shipping_cost, total_amount,
        shipping_method, payment_method, status, payment_status,
        reservation_status, reservation_expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active',
+             DATE_ADD(NOW(), INTERVAL ? MINUTE))`,
     [
       data.orderCode,
       data.userId,
@@ -98,10 +88,21 @@ export async function insertOrder(
       data.paymentMethod,
       data.status,
       data.paymentStatus,
-      data.reservationExpiresAt,
+      data.reservationExpiryMinutes,
     ] as any[]
   );
   return result.insertId;
+}
+
+export interface InsertOrderItemData {
+  productId: number;
+  skuId: number;
+  productTitle: string | null;
+  size: string;
+  color: string;
+  quantity: number;
+  unitPrice: number;
+  totalPrice: number;
 }
 
 export async function insertOrderItems(
@@ -413,6 +414,41 @@ export async function updateOrderTrackId(
   const [result] = await conn.execute<ResultSetHeader>(
     `UPDATE orders SET track_id = ? WHERE id = ?`,
     [trackId, orderId]
+  );
+  return result.affectedRows === 1;
+}
+/**
+ * حل مغایرت (سفارش پرداخت‌شده‌ای که رزرو مجدد ممکن نبود).
+ * - refunded: مبلغ به مشتری برگردانده شده → payment_status='refunded', status='cancelled'
+ * - manual_fulfill: ادمین تصمیم گرفته دستی تحویل دهد → status='paid' حفظ می‌شود
+ * فقط روی سفارش‌های needs_reconciliation=1 اثر دارد (Idempotent).
+ */
+export async function markReconciliationResolved(
+  conn: PoolConnection,
+  orderId: number,
+  resolution: 'refunded' | 'manual_fulfill',
+  note: string
+): Promise<boolean> {
+  if (resolution === 'refunded') {
+    const [result] = await conn.execute<ResultSetHeader>(
+      `UPDATE orders
+       SET payment_status = 'refunded',
+           status = 'cancelled',
+           needs_reconciliation = 0,
+           reconciliation_note = ?
+       WHERE id = ? AND needs_reconciliation = 1`,
+      [note, orderId]
+    );
+    return result.affectedRows === 1;
+  }
+
+  // manual_fulfill
+  const [result] = await conn.execute<ResultSetHeader>(
+    `UPDATE orders
+     SET needs_reconciliation = 0,
+         reconciliation_note = ?
+     WHERE id = ? AND needs_reconciliation = 1`,
+    [note, orderId]
   );
   return result.affectedRows === 1;
 }

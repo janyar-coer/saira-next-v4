@@ -29,6 +29,7 @@ import {
   markOrderFailed,
   markOrderPaid,
   markOrderPaidAfterRebook,
+  markReconciliationResolved,
   updateOrderStatus,
   updateReservationStatus,
   type InsertOrderItemData,
@@ -88,7 +89,6 @@ export const orderService = {
 
     // 1) محاسبه‌ی زمان انقضای رزرو از config
     const expiryMinutes = await getReservationExpiryMinutes();
-    const reservationExpiresAt = new Date(Date.now() + expiryMinutes * 60_000);
 
     // 2) ادغام آیتم‌های تکراری بر اساس SKU-key (productId + size + color)
     const skuKey = (pid: number, size: string, color: string) =>
@@ -170,7 +170,7 @@ export const orderService = {
         paymentMethod: input.paymentMethod,
         status: OrderStatus.PENDING,
         paymentStatus: PaymentStatus.PENDING,
-        reservationExpiresAt,
+        reservationExpiryMinutes: expiryMinutes,
       });
 
       // 6) رزرو اتمیک SKUها
@@ -416,7 +416,36 @@ export const orderService = {
     if (!finalOrder) throw AppError.internal('خطا در بازیابی سفارش');
     return { alreadyPaid: false, order: { ...finalOrder, items } };
   },
+  /**
+   * حل مغایرت توسط ادمین.
+   * - ابتدا چک می‌کند سفارش واقعاً needs_reconciliation=1 باشد
+   * - سپس با توجه به resolution اعمال می‌کند
+   * - بدون تغییر موجودی (چون در حالت expired_paid موجودی هرگز کسر نشده)
+   */
+  async resolveReconciliation(
+    orderId: number,
+    resolution: 'refunded' | 'manual_fulfill',
+    note: string
+  ): Promise<OrderWithItemsDTO> {
+    return withTransaction(async (conn) => {
+      const order = await findOrderByIdForUpdate(conn, orderId);
+      if (!order) throw AppError.notFound('سفارش یافت نشد');
+      if (!order.needsReconciliation) {
+        throw AppError.conflict('این سفارش در وضعیت مغایرت نیست');
+      }
+      if (order.reservationStatus !== 'expired_paid') {
+        throw AppError.conflict('این سفارش در وضعیت expired_paid نیست');
+      }
 
+      const ok = await markReconciliationResolved(conn, orderId, resolution, note);
+      if (!ok) throw AppError.conflict('تغییر وضعیت مغایرت ناموفق بود');
+
+      const items = await findOrderItemsByOrderId(orderId, conn);
+      const updated = await findOrderById(orderId, conn);
+      if (!updated) throw AppError.internal('خطا در بازیابی سفارش');
+      return { ...updated, items };
+    });
+  },
   async expireStalePendingOrders(
     limit = 100
   ): Promise<{ expiredCount: number; orderIds: number[] }> {

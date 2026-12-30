@@ -242,8 +242,7 @@ export default function SairaStorefront({
     address: '',
     postal: '',
   });
-  const [shipMethod, setShipMethod] = useState<'pishtaz' | 'express' | 'pickup'>('pishtaz');
-  const [payMethod, setPayMethod] = useState<'online' | 'cod'>('online');
+  const [shipMethod, setShipMethod] = useState<'post' | 'courier'>('post');
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [lastOrder, setLastOrder] = useState<OrderItem | null>(null);
 
@@ -646,18 +645,20 @@ useEffect(() => {
   }
 
   function getShippingCost() {
-    if (shipMethod === 'pickup') return 0;
-    if (shipMethod === 'pishtaz') {
-      return cartSubtotal >= FREE_SHIPPING_THRESHOLD ? 0 : 49000;
-    }
-    return 85000;
-  }
+  // هزینه ارسال همیشه هنگام تحویل از مشتری گرفته می‌شود؛ در درگاه آنلاین چیزی اضافه نمی‌شود
+  return 0;
+}
 
-  function getShippingLabel() {
-    if (shipMethod === 'pickup') return 'دریافت حضوری از فروشگاه';
-    if (shipMethod === 'express') return 'ارسال سریع (۱ تا ۲ روز کاری)';
-    return 'پست پیشتاز (۲ تا ۴ روز کاری)';
-  }
+function getShippingLabel() {
+  if (shipMethod === 'courier') return 'ارسال سریع ویژه تهران (هزینه هنگام تحویل)';
+  return 'پست پیشتاز (پس‌کرایه — ۲ تا ۴ روز کاری)';
+}
+
+function isTehranAddress() {
+  const p = (chkAddr.province || '').trim();
+  const c = (chkAddr.city || '').trim();
+  return p.includes('تهران') || c.includes('تهران');
+}
 
   function submitStep1Address() {
     if (!newAddrMode && selectedAddrId) {
@@ -672,6 +673,9 @@ useEffect(() => {
           postal: found.postal,
         });
         setChkStep(2);
+        if (shipMethod === 'courier' && !isTehranAddress()) {
+  setShipMethod('post');
+}
         return;
       }
     }
@@ -710,6 +714,9 @@ useEffect(() => {
     setAddresses((prev) => [...prev, created]);
     setSelectedAddrId(created.id);
     setChkStep(2);
+    if (shipMethod === 'courier' && !isTehranAddress()) {
+  setShipMethod('post');
+}
   }
 
   async function finalizeOrder() {
@@ -718,23 +725,13 @@ useEffect(() => {
     return;
   }
 
-  const shipping = getShippingCost();
-  const total = Math.max(0, cartSubtotal - cartDiscount + shipping);
-  const fullAddress = `${chkAddr.province}، ${chkAddr.city}، ${chkAddr.address} (کد پستی: ${chkAddr.postal})`;
-
-  const apiShippingMethod =
-    shipMethod === 'express'
-      ? 'courier'
-      : shipMethod === 'pickup'
-      ? 'pickup'
-      : 'post';
-
-  const apiPaymentMethod = payMethod === 'online' ? 'zibal' : 'cod';
-
   setSubmittingOrder(true);
 
   try {
-    // ۱) ثبت سفارش در بک‌اند نسخه ۴
+    // ۱) ایجاد سفارش + رزرو موجودی
+    const apiShippingMethod: 'post' | 'courier' =
+      shipMethod === 'courier' ? 'courier' : 'post';
+
     const createRes = await fetch('/api/orders', {
       method: 'POST',
       credentials: 'include',
@@ -743,10 +740,18 @@ useEffect(() => {
         items: cart.map((c) => ({
           productId: c.productId,
           quantity: c.qty,
+          size: (c.size || '').trim(),
+          color: (c.color || '').trim(),
         })),
         shippingMethod: apiShippingMethod,
-        paymentMethod: apiPaymentMethod,
+        paymentMethod: 'zibal',
         couponCode: coupon?.code || undefined,
+        customerName: chkAddr.name.trim(),
+        customerPhone: chkAddr.phone.trim(),
+        shippingProvince: chkAddr.province.trim(),
+        shippingCity: chkAddr.city.trim(),
+        shippingAddress: chkAddr.address.trim(),
+        shippingPostal: chkAddr.postal.trim(),
       }),
     });
 
@@ -760,67 +765,60 @@ useEffect(() => {
     const created = createData.data || createData;
     const orderId = Number(created.id);
     const orderCode = created.orderCode || '';
-    const serverTotal = Number(created.totalAmount ?? total);
+    const serverTotal = Number(created.totalAmount ?? 0);
 
-    // ۲) اگر پرداخت آنلاین است، از درگاه زیبال توکن بگیر و ریدایرکت کن
-    if (payMethod === 'online') {
-      const payRes = await fetch('/api/payment', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ orderId }),
-      });
+    // ۲) درخواست تراکنش زیبال
+    const payRes = await fetch('/api/payment', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId }),
+    });
 
-      const payData = await payRes.json();
-      const payUrl = payData?.paymentUrl || payData?.data?.paymentUrl;
+    const payData = await payRes.json();
+    const payUrl = payData?.paymentUrl || payData?.data?.paymentUrl;
 
-      if (payRes.ok && payData?.ok && payUrl) {
-        window.location.href = payUrl;
-        return;
-      }
-
+    if (!payRes.ok || !payData?.ok || !payUrl) {
       showToast(payData?.error || 'خطا در ایجاد تراکنش پرداخت');
       setSubmittingOrder(false);
       return;
     }
 
-    // ۳) پرداخت در محل — سفارش ثبت شده و تمام
-    const orderItems = cart.map((item) => {
-      const p = products.find((x) => x.id === item.productId);
-      return {
-        productId: item.productId,
-        name: p?.name || `محصول #${item.productId}`,
-        size: item.size,
-        color: item.color,
-        qty: item.qty,
-        price: p?.price || 0,
+    // ۳) ذخیره‌ی موقت سفارش در localStorage (برای نمایش بعد از بازگشت از درگاه)
+    try {
+      const tempOrder: OrderItem = {
+        code: orderCode,
+        date: new Date().toLocaleDateString('fa-IR'),
+        status: 'در انتظار پرداخت',
+        stage: 1,
+        shippingName: getShippingLabel(),
+        paymentName: 'پرداخت آنلاین زیبال',
+        subtotal: cartSubtotal,
+        discount: cartDiscount,
+        shipping: 0,
+        total: serverTotal,
+        addressText: `${chkAddr.province}، ${chkAddr.city}، ${chkAddr.address} (کد پستی: ${chkAddr.postal})`,
+        items: cart.map((item) => {
+          const p = products.find((x) => x.id === item.productId);
+          return {
+            productId: item.productId,
+            name: p?.name || `محصول #${item.productId}`,
+            size: item.size,
+            color: item.color,
+            qty: item.qty,
+            price: p?.price || 0,
+          };
+        }),
       };
-    });
+      setLastOrder(tempOrder);
+    } catch {
+      // ignore
+    }
 
-    const createdOrder: OrderItem = {
-      code: orderCode,
-      date: new Date().toLocaleDateString('fa-IR'),
-      status: 'ثبت شده (پرداخت در محل)',
-      stage: 2,
-      shippingName: getShippingLabel(),
-      paymentName: 'پرداخت هنگام تحویل',
-      subtotal: cartSubtotal,
-      discount: cartDiscount,
-      shipping: Math.max(0, serverTotal - (cartSubtotal - cartDiscount)),
-      total: serverTotal,
-      addressText: fullAddress,
-      items: orderItems,
-    };
-
-    setOrders((prev) => [createdOrder, ...prev]);
-    setLastOrder(createdOrder);
-    setCart([]);
-    setCoupon(null);
-    setChkStep(4);
-    showToast('سفارش شما با موفقیت ثبت شد');
+    // ۴) انتقال به درگاه
+    window.location.href = payUrl;
   } catch {
     showToast('خطا در ارتباط با سرور هنگام ثبت سفارش');
-  } finally {
     setSubmittingOrder(false);
   }
 }
@@ -1318,25 +1316,9 @@ useEffect(() => {
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_370px] gap-6 items-start">
                   <div>
-                    <div className="bg-[#eaf0eb] rounded-2xl p-4 mb-4 text-[#22382d] text-xs">
-                      {cartSubtotal >= FREE_SHIPPING_THRESHOLD ? (
-                        <span>
-                          <strong>تبریک!</strong> سفارش شما شامل ارسال رایگان است.
-                        </span>
-                      ) : (
-                        <span>
-                          تنها <strong>{toman(FREE_SHIPPING_THRESHOLD - cartSubtotal)}</strong> دیگر تا ارسال رایگان فاصله دارید.
-                        </span>
-                      )}
-                      <div className="h-1.5 bg-[#304b3d]/15 rounded-full overflow-hidden mt-2.5">
-                        <div
-                          className="h-full bg-[#304b3d] rounded-full transition-all"
-                          style={{
-                            width: `${Math.min(100, Math.round((cartSubtotal / FREE_SHIPPING_THRESHOLD) * 100))}%`,
-                          }}
-                        />
-                      </div>
-                    </div>
+                    <div className="bg-[#eaf0eb] rounded-2xl p-4 mb-4 text-[#22382d] text-xs leading-relaxed">
+  <strong>توجه:</strong> هزینه‌ی ارسال همه‌ی سفارش‌ها (پست پیشتاز یا ارسال سریع) هنگام تحویل توسط شما پرداخت می‌شود. درگاه آنلاین فقط مبلغ کالاها را دریافت می‌کند.
+</div>
 
                     <div className="bg-white border border-[#e9eae5] rounded-2xl p-4 sm:p-5 divide-y divide-[#e9eae5]">
                       {cart.map((item, idx) => {
@@ -1434,11 +1416,9 @@ useEffect(() => {
                       <strong className="text-[#304b3d]">{toman(cartDiscount)}</strong>
                     </div>
                     <div className="flex justify-between text-xs text-[#676c64] my-3">
-                      <span>هزینه ارسال</span>
-                      <strong className="text-[#242722]">
-                        {cartSubtotal >= FREE_SHIPPING_THRESHOLD ? 'رایگان' : 'محاسبه در مرحله بعد'}
-                      </strong>
-                    </div>
+  <span>هزینه ارسال</span>
+  <strong className="text-[#242722]">پس‌کرایه (هنگام تحویل)</strong>
+</div>
 
                     <div className="border-t border-[#e9eae5] mt-4 pt-4 flex justify-between items-center font-extrabold">
                       <span className="text-sm">مبلغ قابل پرداخت</span>
@@ -1695,29 +1675,25 @@ useEffect(() => {
                         <h3 className="font-bold text-base mb-4">انتخاب روش ارسال</h3>
                         <div className="space-y-2.5">
                           {[
-                            {
-                              id: 'pishtaz' as const,
-                              title: 'پست پیشتاز',
-                              sub: 'تحویل ۲ تا ۴ روز کاری',
-                              costText:
-                                cartSubtotal >= FREE_SHIPPING_THRESHOLD ? 'رایگان' : toman(49000),
-                              Icon: Truck,
-                            },
-                            {
-                              id: 'express' as const,
-                              title: 'ارسال سریع',
-                              sub: 'تحویل ۱ تا ۲ روز کاری',
-                              costText: toman(85000),
-                              Icon: Zap,
-                            },
-                            {
-                              id: 'pickup' as const,
-                              title: 'دریافت حضوری از فروشگاه',
-                              sub: 'آماده‌سازی در همان روز',
-                              costText: 'رایگان',
-                              Icon: Store,
-                            },
-                          ].map((opt) => {
+  {
+    id: 'post' as const,
+    title: 'پست پیشتاز',
+    sub: 'تحویل ۲ تا ۴ روز کاری — هزینه‌ی پست هنگام تحویل به مأمور پست پرداخت می‌شود (پس‌کرایه)',
+    costText: 'پس‌کرایه',
+    Icon: Truck,
+  },
+  ...(isTehranAddress()
+    ? [
+        {
+          id: 'courier' as const,
+          title: 'ارسال سریع (ویژه تهران)',
+          sub: 'تحویل ۱ تا ۲ روز کاری — هزینه‌ی ارسال هنگام تحویل پرداخت می‌شود',
+          costText: 'هزینه هنگام تحویل',
+          Icon: Zap,
+        },
+      ]
+    : []),
+].map((opt) => {
                             const OptIcon = opt.Icon;
                             return (
                               <div
@@ -1762,108 +1738,63 @@ useEffect(() => {
                     )}
 
                     {chkStep === 3 && (
-                      <>
-                        <h3 className="font-bold text-base mb-4">انتخاب روش پرداخت</h3>
-                        <div className="space-y-2.5 mb-5">
-                          <div
-                            onClick={() => setPayMethod('online')}
-                            className={`flex items-center justify-between border rounded-2xl p-4 cursor-pointer ${
-                              payMethod === 'online'
-                                ? 'border-[#304b3d] bg-[#f5f9f6]'
-                                : 'border-[#e9eae5]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-xl bg-[#eaf0eb] text-[#304b3d] grid place-items-center">
-                                <CreditCard className="w-5 h-5" />
-                              </div>
-                              <div>
-                                <strong className="text-xs block">پرداخت آنلاین بانکی (زیبال)</strong>
-                                <span className="text-[11px] text-[#898d85]">
-                                  درگاه امن پرداخت زیبال
-                                </span>
-                              </div>
-                            </div>
-                            <div
-                              className={`w-4 h-4 rounded-full border-2 ${
-                                payMethod === 'online'
-                                  ? 'border-[#304b3d] bg-[#304b3d]'
-                                  : 'border-gray-300'
-                              }`}
-                            />
-                          </div>
+  <>
+    <h3 className="font-bold text-base mb-4">انتخاب روش پرداخت</h3>
+    <div className="space-y-2.5 mb-5">
+      <div className="flex items-center justify-between border border-[#304b3d] bg-[#f5f9f6] rounded-2xl p-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#eaf0eb] text-[#304b3d] grid place-items-center">
+            <CreditCard className="w-5 h-5" />
+          </div>
+          <div>
+            <strong className="text-xs block">پرداخت آنلاین بانکی (زیبال)</strong>
+            <span className="text-[11px] text-[#898d85]">
+              درگاه امن پرداخت زیبال — تنها روش پرداخت موجود
+            </span>
+          </div>
+        </div>
+        <div className="w-4 h-4 rounded-full border-2 border-[#304b3d] bg-[#304b3d]" />
+      </div>
+    </div>
 
-                          <div
-                            onClick={() => setPayMethod('cod')}
-                            className={`flex items-center justify-between border rounded-2xl p-4 cursor-pointer ${
-                              payMethod === 'cod'
-                                ? 'border-[#304b3d] bg-[#f5f9f6]'
-                                : 'border-[#e9eae5]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-xl bg-[#eaf0eb] text-[#304b3d] grid place-items-center">
-                                <Banknote className="w-5 h-5" />
-                              </div>
-                              <div>
-                                <strong className="text-xs block">پرداخت هنگام تحویل</strong>
-                                <span className="text-[11px] text-[#898d85]">
-                                  پرداخت با کارت‌خوان در محل تحویل
-                                </span>
-                              </div>
-                            </div>
-                            <div
-                              className={`w-4 h-4 rounded-full border-2 ${
-                                payMethod === 'cod'
-                                  ? 'border-[#304b3d] bg-[#304b3d]'
-                                  : 'border-gray-300'
-                              }`}
-                            />
-                          </div>
-                        </div>
+    <div className="border-t border-[#e9eae5] pt-4 space-y-2 text-xs">
+      <div className="flex justify-between">
+        <span className="text-[#898d85]">گیرنده</span>
+        <strong>{chkAddr.name}</strong>
+      </div>
+      <div className="flex justify-between">
+        <span className="text-[#898d85]">شماره موبایل</span>
+        <strong dir="ltr">{chkAddr.phone}</strong>
+      </div>
+      <div className="flex justify-between gap-4">
+        <span className="text-[#898d85] shrink-0">نشانی</span>
+        <strong className="text-left">
+          {chkAddr.province}، {chkAddr.city}، {chkAddr.address}
+        </strong>
+      </div>
+      <div className="flex justify-between">
+        <span className="text-[#898d85]">روش ارسال</span>
+        <strong>{getShippingLabel()}</strong>
+      </div>
+    </div>
 
-                        <div className="border-t border-[#e9eae5] pt-4 space-y-2 text-xs">
-                          <div className="flex justify-between">
-                            <span className="text-[#898d85]">گیرنده</span>
-                            <strong>{chkAddr.name}</strong>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-[#898d85]">شماره موبایل</span>
-                            <strong dir="ltr">{chkAddr.phone}</strong>
-                          </div>
-                          <div className="flex justify-between gap-4">
-                            <span className="text-[#898d85] shrink-0">نشانی</span>
-                            <strong className="text-left">
-                              {chkAddr.province}، {chkAddr.city}، {chkAddr.address}
-                            </strong>
-                          </div>
-                          <div className="flex justify-between">
-                            <span className="text-[#898d85]">روش ارسال</span>
-                            <strong>{getShippingLabel()}</strong>
-                          </div>
-                        </div>
-
-                        <div className="flex justify-between mt-6">
-                          <button
-                            onClick={() => setChkStep(2)}
-                            className="h-11 px-5 rounded-xl border border-[#e9eae5] text-xs font-bold"
-                          >
-                            مرحله قبل
-                          </button>
-                          <button
-                            disabled={submittingOrder}
-                            onClick={finalizeOrder}
-                            className="h-12 px-6 rounded-xl bg-[#304b3d] hover:bg-[#22382d] text-white text-xs font-bold disabled:opacity-50"
-                          >
-                            {submittingOrder
-                              ? 'در حال انتقال به درگاه زیبال...'
-                              : payMethod === 'online'
-                              ? 'پرداخت آنلاین با زیبال'
-                              : 'تأیید و ثبت نهایی سفارش'}
-                          </button>
-                        </div>
-                      </>
-                    )}
+    <div className="flex justify-between mt-6">
+      <button
+        onClick={() => setChkStep(2)}
+        className="h-11 px-5 rounded-xl border border-[#e9eae5] text-xs font-bold"
+      >
+        مرحله قبل
+      </button>
+      <button
+        disabled={submittingOrder}
+        onClick={finalizeOrder}
+        className="h-12 px-6 rounded-xl bg-[#304b3d] hover:bg-[#22382d] text-white text-xs font-bold disabled:opacity-50"
+      >
+        {submittingOrder ? 'در حال انتقال به درگاه زیبال...' : 'پرداخت آنلاین با زیبال'}
+      </button>
+    </div>
+  </>
+)}
                   </div>
 
                   <aside className="bg-white border border-[#e9eae5] rounded-2xl p-5 sticky top-24">
@@ -1881,24 +1812,22 @@ useEffect(() => {
                       <strong className="text-[#304b3d]">{toman(cartDiscount)}</strong>
                     </div>
                     <div className="flex justify-between text-xs text-[#676c64] my-2.5">
-                      <span>هزینه ارسال</span>
-                      <strong className="text-[#242722]">
-                        {chkStep === 1
-                          ? 'مرحله بعد'
-                          : getShippingCost() === 0
-                          ? 'رایگان'
-                          : toman(getShippingCost())}
-                      </strong>
-                    </div>
+  <span>هزینه ارسال</span>
+  <strong className="text-[#242722]">
+    {chkStep === 1
+      ? 'مرحله بعد'
+      : shipMethod === 'courier'
+      ? 'هزینه هنگام تحویل'
+      : 'پس‌کرایه (هنگام تحویل)'}
+  </strong>
+</div>
                     <div className="border-t border-[#e9eae5] mt-4 pt-4 flex justify-between items-center font-extrabold">
                       <span className="text-sm">مبلغ نهایی</span>
                       <span className="text-lg text-[#304b3d]">
-                        {toman(
-                          Math.max(0, cartSubtotal - cartDiscount + (chkStep >= 2 ? getShippingCost() : 0))
-                        )}
-                      </span>
+  {toman(Math.max(0, cartSubtotal - cartDiscount))}
+</span>
                     </div>
-                  </aside>
+                 </aside>
                 </div>
               )}
             </div>

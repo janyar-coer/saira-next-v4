@@ -40,9 +40,6 @@ function fromGatewayAmount(amountRial: number): number {
 }
 
 export const paymentService = {
-  /**
-   * ایجاد تراکنش زیبال برای یک سفارش pending
-   */
   async initPayment(
     orderId: number,
     userId: number | null
@@ -64,6 +61,14 @@ export const paymentService = {
     ) {
       throw AppError.conflict('این سفارش قابل پرداخت نیست');
     }
+
+    // محافظت جدید: رزرو باید فعال و منقضی‌نشده باشد
+    if (order.reservationStatus !== 'active') {
+      throw AppError.conflict(
+        'رزرو این سفارش فعال نیست؛ لطفاً سفارش جدید ثبت کنید'
+      );
+    }
+    
 
     const env = getEnv();
     const callbackUrl = `${env.APP_URL.replace(/\/+$/, '')}/api/payment/verify`;
@@ -87,12 +92,6 @@ export const paymentService = {
     };
   },
 
-  /**
-   * پردازش کال‌بک زیبال (Idempotent)
-   * - ملاک نهایی، پاسخ verify زیبال است
-   * - سفارش با FOR UPDATE قفل می‌شود
-   * - تایید تکراری، موجودی را دوباره دست نمی‌زند
-   */
   async verifyCallback(
     params: VerifyCallbackParams
   ): Promise<VerifyCallbackResult> {
@@ -113,17 +112,19 @@ export const paymentService = {
       }
 
       // قبلاً پرداخت شده → Idempotent
-      if (
-        order.status === OrderStatus.PAID ||
-        order.paymentStatus === PaymentStatus.PAID
-      ) {
+      if (order.paymentStatus === PaymentStatus.PAID) {
         return { status: 'success', orderCode: order.orderCode };
       }
 
+      // سفارش لغو یا ناموفق → دیگر قابل پرداخت نیست
       if (
         order.status === OrderStatus.CANCELLED ||
         order.status === OrderStatus.FAILED
       ) {
+        // اگر سفارش cancelled شده ولی رزرو expired_paid شده (پرداخت بعد از انقضا)، Idempotent است
+        if (order.reservationStatus === 'expired_paid') {
+          return { status: 'failed', orderCode: order.orderCode };
+        }
         return { status: 'failed', orderCode: order.orderCode };
       }
 
@@ -156,12 +157,17 @@ export const paymentService = {
 
         const paidInDbUnit = fromGatewayAmount(z.amount);
 
-        await orderService.confirmPaymentSuccess(
+        const res = await orderService.confirmPaymentSuccess(
           conn,
           order.id,
           trackId,
           paidInDbUnit
         );
+
+        // اگر مغایرت ثبت شد (expired_paid)، به کاربر «failed» نشان می‌دهیم
+        if (res.order.reservationStatus === 'expired_paid') {
+          return { status: 'failed', orderCode: order.orderCode };
+        }
 
         return { status: 'success', orderCode: order.orderCode };
       }
@@ -173,7 +179,6 @@ export const paymentService = {
         message: z.message,
       });
 
-      // فقط اگر trackId متعلق به همین سفارش باشد، failed ثبت می‌شود
       const definiteFailure = z.result === 202 || z.result === 203;
       if (definiteFailure && order.trackId && order.trackId === trackId) {
         await orderService.confirmPaymentFailure(conn, order.id, trackId);

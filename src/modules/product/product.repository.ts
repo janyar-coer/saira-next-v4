@@ -7,13 +7,22 @@ import type {
 } from 'mysql2/promise';
 import { getPool } from '@/core/db/connection';
 import { ProductRow, toProductDTO, type ProductDTO } from './product.types';
-import type { CreateProductInput, UpdateProductInput } from './product.schema';
+import {
+  SkuRow,
+  toSkuDTO,
+  type SkuDTO,
+} from '@/modules/inventory/sku.types';
+import type {
+  CreateProductInput,
+  ProductSkuInput,
+  UpdateProductInput,
+} from './product.schema';
 
 export type DbExecutor = Pool | PoolConnection;
 
 const PRODUCT_COLUMNS = `
   id, seller_id, title, slug, description, short_desc, category, brand, sku,
-  price, old_price, sale_price, stock, low_stock, unlimited,
+  price, old_price, sale_price, low_stock,
   is_active, featured, is_new,
   images_json, image_url, sizes_json, colors_json,
   material, weight, dimensions, origin, care, features,
@@ -21,6 +30,9 @@ const PRODUCT_COLUMNS = `
   allow_comments, show_stock,
   created_at, updated_at
 `.replace(/\s+/g, ' ').trim();
+
+const SKU_COLUMNS =
+  'id, product_id, size, color, sku_code, price_override, stock_quantity, reserved_quantity, is_active, created_at, updated_at';
 
 // -------------- Storefront queries --------------
 
@@ -64,7 +76,8 @@ export async function findActiveProducts(
     [...params, limit, offset]
   );
 
-  return { items: rows.map(toProductDTO), total };
+  const dtos = rows.map(toProductDTO);
+  return { items: dtos, total };
 }
 
 export async function findProductById(
@@ -92,7 +105,8 @@ export async function findProductBySlug(
 }
 
 /**
- * قفل ردیف‌ها برای تراکنش سفارش (جلوگیری از oversell).
+ * قفل محصولات برای تراکنش سفارش (جلوگیری از تغییر قیمت/فعال‌بودن حین ساخت سفارش).
+ * رزرو SKUها در `reservationService.reserveOrderItems` انجام می‌شود.
  */
 export async function findProductsForUpdate(
   conn: PoolConnection,
@@ -181,7 +195,7 @@ export async function findProductsForManagement(
   return { items: rows.map(toProductDTO), total };
 }
 
-// -------------- Mutations --------------
+// -------------- Mutations on products --------------
 
 export async function insertProduct(
   conn: PoolConnection,
@@ -193,13 +207,13 @@ export async function insertProduct(
   const [result] = await conn.execute<ResultSetHeader>(
     `INSERT INTO products (
        seller_id, title, slug, description, short_desc, category, brand, sku,
-       price, old_price, sale_price, stock, low_stock, unlimited,
+       price, old_price, sale_price, low_stock,
        is_active, featured, is_new,
        images_json, image_url, sizes_json, colors_json,
        material, weight, dimensions, origin, care, features,
        seo_title, seo_description, keywords, image_alt, tags, preparation,
        allow_comments, show_stock
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       input.sellerId ?? null,
       input.title,
@@ -212,9 +226,7 @@ export async function insertProduct(
       input.price ?? 0,
       input.oldPrice ?? 0,
       input.salePrice ?? 0,
-      input.stock ?? 0,
       input.lowStock ?? 3,
-      input.unlimited ? 1 : 0,
       input.isActive ? 1 : 0,
       input.featured ? 1 : 0,
       input.isNew ? 1 : 0,
@@ -260,9 +272,7 @@ export async function updateProductById(
     ['price', 'price = ?', (v) => v],
     ['oldPrice', 'old_price = ?', (v) => v],
     ['salePrice', 'sale_price = ?', (v) => v],
-    ['stock', 'stock = ?', (v) => v],
     ['lowStock', 'low_stock = ?', (v) => v],
-    ['unlimited', 'unlimited = ?', (v) => (v ? 1 : 0)],
     ['isActive', 'is_active = ?', (v) => (v ? 1 : 0)],
     ['featured', 'featured = ?', (v) => (v ? 1 : 0)],
     ['isNew', 'is_new = ?', (v) => (v ? 1 : 0)],
@@ -316,31 +326,6 @@ export async function updateProductById(
   return result.affectedRows > 0;
 }
 
-export async function decrementProductStock(
-  conn: PoolConnection,
-  productId: number,
-  quantity: number
-): Promise<boolean> {
-  const [result] = await conn.execute<ResultSetHeader>(
-    `UPDATE products
-     SET stock = stock - ?
-     WHERE id = ? AND is_active = 1 AND stock >= ?`,
-    [quantity, productId, quantity]
-  );
-  return result.affectedRows === 1;
-}
-
-export async function incrementProductStock(
-  conn: PoolConnection,
-  productId: number,
-  quantity: number
-): Promise<boolean> {
-  const [result] = await conn.execute<ResultSetHeader>(
-    `UPDATE products SET stock = stock + ? WHERE id = ?`,
-    [quantity, productId]
-  );
-  return result.affectedRows === 1;
-}
 export async function deleteProductById(
   conn: PoolConnection,
   id: number
@@ -349,5 +334,173 @@ export async function deleteProductById(
     `DELETE FROM products WHERE id = ?`,
     [id]
   );
+  return result.affectedRows === 1;
+}
+
+// -------------- SKU management (برای product.service) --------------
+
+export async function listSkusByProductIdRaw(
+  conn: PoolConnection,
+  productId: number
+): Promise<SkuDTO[]> {
+  const [rows] = await conn.execute<SkuRow[]>(
+    `SELECT ${SKU_COLUMNS} FROM product_skus
+     WHERE product_id = ?
+     ORDER BY id ASC`,
+    [productId]
+  );
+  return rows.map(toSkuDTO);
+}
+
+export async function insertSku(
+  conn: PoolConnection,
+  productId: number,
+  input: ProductSkuInput
+): Promise<number> {
+  const [result] = await conn.execute<ResultSetHeader>(
+    `INSERT INTO product_skus
+      (product_id, size, color, sku_code, price_override, stock_quantity, is_active)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [
+      productId,
+      input.size ?? '',
+      input.color ?? '',
+      input.skuCode ?? null,
+      input.priceOverride ?? null,
+      input.stockQuantity ?? 0,
+      input.isActive === false ? 0 : 1,
+    ]
+  );
+  return result.insertId;
+}
+
+export async function updateSkuById(
+  conn: PoolConnection,
+  skuId: number,
+  input: Partial<ProductSkuInput>
+): Promise<boolean> {
+  const fields: string[] = [];
+  const values: any[] = [];
+
+  if (input.skuCode !== undefined) {
+    fields.push('sku_code = ?');
+    values.push(input.skuCode ?? null);
+  }
+  if (input.priceOverride !== undefined) {
+    fields.push('price_override = ?');
+    values.push(input.priceOverride ?? null);
+  }
+  if (input.stockQuantity !== undefined) {
+    fields.push('stock_quantity = ?');
+    values.push(input.stockQuantity);
+  }
+  if (input.isActive !== undefined) {
+    fields.push('is_active = ?');
+    values.push(input.isActive ? 1 : 0);
+  }
+
+  if (fields.length === 0) return false;
+
+  values.push(skuId);
+  const [result] = await conn.execute<ResultSetHeader>(
+    `UPDATE product_skus SET ${fields.join(', ')} WHERE id = ?`,
+    values
+  );
   return result.affectedRows > 0;
+}
+
+export async function deactivateSkuById(
+  conn: PoolConnection,
+  skuId: number
+): Promise<boolean> {
+  const [result] = await conn.execute<ResultSetHeader>(
+    `UPDATE product_skus SET is_active = 0 WHERE id = ?`,
+    [skuId]
+  );
+  return result.affectedRows > 0;
+}
+
+// -------------- helpers --------------
+
+function generateSkusFromMeta(
+  sizes: string[] | undefined,
+  colors: { name: string; hex: string }[] | undefined
+): ProductSkuInput[] {
+  const sizeList = (sizes ?? []).filter((s) => s && s.trim());
+  const colorList = (colors ?? [])
+    .map((c) => (c?.name || '').trim())
+    .filter((n) => n);
+
+  if (!sizeList.length && !colorList.length) {
+    return [{ size: '', color: '', stockQuantity: 0, isActive: true }];
+  }
+
+  const sizesToUse = sizeList.length ? sizeList : [''];
+  const colorsToUse = colorList.length ? colorList : [''];
+
+  const out: ProductSkuInput[] = [];
+  for (const size of sizesToUse) {
+    for (const color of colorsToUse) {
+      out.push({ size, color, stockQuantity: 0, isActive: true });
+    }
+  }
+  return out;
+}
+
+/**
+ * همگام‌سازی SKUهای محصول با ورودی جدید.
+ * - اگر input.skus داده شده → از آن‌ها استفاده می‌شود
+ * - وگرنه → از sizes × colors با stock=0 ساخته می‌شود
+ * - SKUهای موجود که در ورودی نیستند → غیرفعال (is_active=0) می‌شوند (نه حذف، به‌خاطر FK)
+ * - SKUهای جدید → insert
+ * - SKUهای موجود که در ورودی هستند → update
+ */
+export async function syncSkusForProduct(
+  conn: PoolConnection,
+  productId: number,
+  input: {
+    skus?: ProductSkuInput[];
+    sizes?: string[];
+    colors?: { name: string; hex: string }[];
+  }
+): Promise<void> {
+  const existing = await listSkusByProductIdRaw(conn, productId);
+  const existingByKey = new Map<string, SkuDTO>();
+  for (const s of existing) {
+    existingByKey.set(`${s.size}::${s.color}`, s);
+  }
+
+  const desired: ProductSkuInput[] =
+    input.skus && input.skus.length > 0
+      ? input.skus
+      : generateSkusFromMeta(input.sizes, input.colors);
+
+  const desiredByKey = new Map<string, ProductSkuInput>();
+  for (const d of desired) {
+    desiredByKey.set(`${d.size}::${d.color}`, d);
+  }
+
+  // 1) deactivate removed
+  for (const ex of existing) {
+    const key = `${ex.size}::${ex.color}`;
+    if (!desiredByKey.has(key) && ex.isActive) {
+      await deactivateSkuById(conn, ex.id);
+    }
+  }
+
+  // 2) upsert desired
+  for (const d of desired) {
+    const key = `${d.size}::${d.color}`;
+    const ex = existingByKey.get(key);
+    if (ex) {
+      await updateSkuById(conn, ex.id, {
+        skuCode: d.skuCode,
+        priceOverride: d.priceOverride,
+        stockQuantity: d.stockQuantity,
+        isActive: d.isActive !== false,
+      });
+    } else {
+      await insertSku(conn, productId, d);
+    }
+  }
 }

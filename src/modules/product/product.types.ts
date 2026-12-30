@@ -1,5 +1,6 @@
 // src/modules/product/product.types.ts
 import type { RowDataPacket } from 'mysql2/promise';
+import type { SkuDTO } from '@/modules/inventory/sku.types';
 
 export interface ProductColor {
   name: string;
@@ -19,9 +20,7 @@ export interface ProductRow extends RowDataPacket {
   price: number | string;
   old_price: number | string;
   sale_price: number | string;
-  stock: number;
   low_stock: number;
-  unlimited: number;
   is_active: number;
   featured: number;
   is_new: number;
@@ -60,9 +59,7 @@ export interface ProductDTO {
   price: number;
   oldPrice: number;
   salePrice: number;
-  stock: number;
   lowStock: number;
-  unlimited: boolean;
   isActive: boolean;
   featured: boolean;
   isNew: boolean;
@@ -84,6 +81,12 @@ export interface ProductDTO {
   preparation: string | null;
   allowComments: boolean;
   showStock: boolean;
+  /** لیست SKUهای این محصول (فقط در detail و admin) */
+  skus?: SkuDTO[];
+  /** مجموع موجودی واقعی همه‌ی SKUها (برای نمایش سریع) */
+  totalStock?: number;
+  /** مجموع موجودی قابل فروش همه‌ی SKUها = stock - reserved */
+  availableStock?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -119,9 +122,10 @@ function parseColors(raw: string | null | undefined): ProductColor[] {
 
 export function toProductDTO(row: ProductRow): ProductDTO {
   const imagesFromJson = parseStringArray(row.images_json);
-  const images = imagesFromJson.length > 0
-    ? imagesFromJson
-    : row.image_url
+  const images =
+    imagesFromJson.length > 0
+      ? imagesFromJson
+      : row.image_url
       ? [row.image_url]
       : [];
 
@@ -138,9 +142,7 @@ export function toProductDTO(row: ProductRow): ProductDTO {
     price: Number(row.price || 0),
     oldPrice: Number(row.old_price || 0),
     salePrice: Number(row.sale_price || 0),
-    stock: Number(row.stock || 0),
     lowStock: Number(row.low_stock ?? 3),
-    unlimited: Boolean(row.unlimited),
     isActive: Boolean(row.is_active),
     featured: Boolean(row.featured),
     isNew: Boolean(row.is_new),
@@ -165,4 +167,11 @@ export function toProductDTO(row: ProductRow): ProductDTO {
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   };
+}
+
+/** تزریق skus و محاسبه‌ی totalStock/availableStock روی ProductDTO */
+export function attachSkus(dto: ProductDTO, skus: SkuDTO[]): ProductDTO {
+  const totalStock = skus.reduce((s, x) => s + x.stockQuantity, 0);
+  const availableStock = skus.reduce((s, x) => s + x.availableQuantity, 0);
+  return { ...dto, skus, totalStock, availableStock };
 }

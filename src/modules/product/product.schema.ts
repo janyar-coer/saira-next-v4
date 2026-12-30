@@ -12,6 +12,15 @@ export const productColorSchema = z.object({
     .default('#304b3d'),
 });
 
+export const productSkuInputSchema = z.object({
+  size: z.string().trim().max(60).default(''),
+  color: z.string().trim().max(60).default(''),
+  stockQuantity: z.coerce.number().int().nonnegative().default(0),
+  skuCode: z.string().trim().max(100).nullable().optional(),
+  priceOverride: z.coerce.number().int().nonnegative().nullable().optional(),
+  isActive: z.boolean().optional().default(true),
+});
+
 export const listProductsQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(20),
@@ -33,16 +42,19 @@ const queryBoolean = z.preprocess((val) => {
   return Boolean(val);
 }, z.boolean().default(false));
 
-const optionalQueryBoolean = z.preprocess((val) => {
-  if (val === undefined || val === null || val === '') return undefined;
-  if (typeof val === 'boolean') return val;
-  if (typeof val === 'string') {
-    const v = val.trim().toLowerCase();
-    if (v === '1' || v === 'true' || v === 'yes') return true;
-    if (v === '0' || v === 'false' || v === 'no') return false;
-  }
-  return undefined;
-}, z.boolean().optional());
+const optionalQueryBoolean = z.preprocess(
+  (val) => {
+    if (val === undefined || val === null || val === '') return undefined;
+    if (typeof val === 'boolean') return val;
+    if (typeof val === 'string') {
+      const v = val.trim().toLowerCase();
+      if (v === '1' || v === 'true' || v === 'yes') return true;
+      if (v === '0' || v === 'false' || v === 'no') return false;
+    }
+    return undefined;
+  },
+  z.boolean().optional()
+);
 
 export const listManagementQuerySchema = z.object({
   page: z.coerce.number().int().positive().default(1),
@@ -76,9 +88,7 @@ export const createProductSchema = z.object({
   oldPrice: z.coerce.number().int().nonnegative().default(0),
   salePrice: z.coerce.number().int().nonnegative().default(0),
 
-  stock: z.coerce.number().int().nonnegative().default(0),
   lowStock: z.coerce.number().int().nonnegative().default(3),
-  unlimited: z.boolean().optional().default(false),
 
   isActive: z.boolean().optional().default(true),
   featured: z.boolean().optional().default(false),
@@ -105,11 +115,15 @@ export const createProductSchema = z.object({
   showStock: z.boolean().optional().default(true),
 
   sellerId: z.coerce.number().int().positive().nullable().optional(),
+
+  /** لیست SKUها. اگر خالی یا حذف شود، از sizes × colors با stock=0 ساخته می‌شود. */
+  skus: z.array(productSkuInputSchema).optional(),
 });
 
 export const updateProductSchema = createProductSchema.partial();
 
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
+export type ProductSkuInput = z.infer<typeof productSkuInputSchema>;
 export type ListProductsQuery = z.infer<typeof listProductsQuerySchema>;
 export type ListManagementQuery = z.infer<typeof listManagementQuerySchema>;
