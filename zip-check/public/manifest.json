@@ -1,0 +1,27 @@
+{
+  "name": "فروشگاه اینترنتی سایرا شاپ | SAIRA SHOP",
+  "short_name": "سایرا شاپ",
+  "description": "خرید آنلاین پوشاک، کیف و کفش و مجله استایل سایرا شاپ",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f7f8f5",
+  "theme_color": "#304b3d",
+  "dir": "rtl",
+  "lang": "fa",
+  "icons": [
+    {
+      "src": "/uploads/pic/logo.webp",
+      "sizes": "192x192",
+      "type": "image/webp",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/uploads/pic/logo.webp",
+      "sizes": "512x512",
+      "type": "image/webp",
+      "purpose": "any maskable"
+    }
+  ]
+}

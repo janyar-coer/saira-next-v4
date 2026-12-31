@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import PanelLoginForm from './PanelLoginForm';
 import AdminDashboard from './AdminDashboard';
-
+import AdminSettingsModule from './AdminSettingsModule';
 interface PanelUser {
   id: number;
   phone: string;
@@ -156,9 +156,10 @@ export default function AdminPanel() {
         </div>
 
         {tab === 'dashboard' && <AdminDashboard key={reloadKey} />}
-        {tab !== 'dashboard' && (
-          <Placeholder label={tabs.find((t) => t.id === tab)?.label || ''} />
-        )}
+{tab === 'settings' && <AdminSettingsModule />}
+{tab !== 'dashboard' && tab !== 'settings' && (
+  <Placeholder label={tabs.find((t) => t.id === tab)?.label || ''} />
+)}
       </main>
     </div>
   );

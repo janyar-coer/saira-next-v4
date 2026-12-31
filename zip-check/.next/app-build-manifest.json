@@ -1,0 +1,59 @@
+{
+  "pages": {
+    "/_not-found/page": [
+      "static/chunks/webpack-616e068a201ad621.js",
+      "static/chunks/fd9d1056-c3b2e0bf7bd7942c.js",
+      "static/chunks/117-0dfdbefea0bb4aaf.js",
+      "static/chunks/main-app-5d9f01c91b81a9a2.js",
+      "static/chunks/app/_not-found/page-2ba9bc24d810c007.js"
+    ],
+    "/layout": [
+      "static/chunks/webpack-616e068a201ad621.js",
+      "static/chunks/fd9d1056-c3b2e0bf7bd7942c.js",
+      "static/chunks/117-0dfdbefea0bb4aaf.js",
+      "static/chunks/main-app-5d9f01c91b81a9a2.js",
+      "static/css/584a62a7f73e6f0b.css",
+      "static/chunks/app/layout-abfa836279c67d8b.js"
+    ],
+    "/panels/page": [
+      "static/chunks/webpack-616e068a201ad621.js",
+      "static/chunks/fd9d1056-c3b2e0bf7bd7942c.js",
+      "static/chunks/117-0dfdbefea0bb4aaf.js",
+      "static/chunks/main-app-5d9f01c91b81a9a2.js",
+      "static/chunks/347-752586ad272685a6.js",
+      "static/chunks/app/panels/page-a8c102a7168995d9.js"
+    ],
+    "/payment/result/page": [
+      "static/chunks/webpack-616e068a201ad621.js",
+      "static/chunks/fd9d1056-c3b2e0bf7bd7942c.js",
+      "static/chunks/117-0dfdbefea0bb4aaf.js",
+      "static/chunks/main-app-5d9f01c91b81a9a2.js",
+      "static/chunks/972-e1d7319005842235.js",
+      "static/chunks/app/payment/result/page-d60c4e1e549818dc.js"
+    ],
+    "/magazine/page": [
+      "static/chunks/webpack-616e068a201ad621.js",
+      "static/chunks/fd9d1056-c3b2e0bf7bd7942c.js",
+      "static/chunks/117-0dfdbefea0bb4aaf.js",
+      "static/chunks/main-app-5d9f01c91b81a9a2.js",
+      "static/chunks/972-e1d7319005842235.js",
+      "static/chunks/app/magazine/page-aadb91392be6319f.js"
+    ],
+    "/page": [
+      "static/chunks/webpack-616e068a201ad621.js",
+      "static/chunks/fd9d1056-c3b2e0bf7bd7942c.js",
+      "static/chunks/117-0dfdbefea0bb4aaf.js",
+      "static/chunks/main-app-5d9f01c91b81a9a2.js",
+      "static/chunks/765-18ff65ed84bfe8be.js",
+      "static/chunks/app/page-b2d3b7b27d4febac.js"
+    ],
+    "/magazine/[slug]/page": [
+      "static/chunks/webpack-616e068a201ad621.js",
+      "static/chunks/fd9d1056-c3b2e0bf7bd7942c.js",
+      "static/chunks/117-0dfdbefea0bb4aaf.js",
+      "static/chunks/main-app-5d9f01c91b81a9a2.js",
+      "static/chunks/972-e1d7319005842235.js",
+      "static/chunks/app/magazine/[slug]/page-0362c145b330f0a4.js"
+    ]
+  }
+}
