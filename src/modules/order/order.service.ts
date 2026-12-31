@@ -30,6 +30,7 @@ import {
   markOrderPaid,
   markOrderPaidAfterRebook,
   markReconciliationResolved,
+  markOrderCancelled,
   updateOrderStatus,
   updateReservationStatus,
   type InsertOrderItemData,
@@ -279,7 +280,7 @@ export const orderService = {
         await updateReservationStatus(conn, orderId, 'released');
       }
 
-      await updateOrderStatus(conn, orderId, OrderStatus.CANCELLED);
+      await markOrderCancelled(conn, orderId);
 
       const items = await findOrderItemsByOrderId(orderId, conn);
       const updated = await findOrderById(orderId, conn);
@@ -297,17 +298,18 @@ export const orderService = {
       if (!order) throw AppError.notFound('سفارش یافت نشد');
       assertOrderTransition(order.status, newStatus);
 
-      if (newStatus === OrderStatus.CANCELLED) {
-        if (order.reservationStatus === 'active') {
-          await reservationService.releaseReservation(conn, orderId, 'admin_cancel');
-          await updateReservationStatus(conn, orderId, 'released');
-        } else if (order.reservationStatus === 'converted') {
-          await reservationService.restoreConvertedStock(conn, orderId, 'admin_cancel');
-          await updateReservationStatus(conn, orderId, 'released');
-        }
-      }
-
-      await updateOrderStatus(conn, orderId, newStatus);
+     if (newStatus === OrderStatus.CANCELLED) {
+  if (order.reservationStatus === 'active') {
+    await reservationService.releaseReservation(conn, orderId, 'admin_cancel');
+    await updateReservationStatus(conn, orderId, 'released');
+  } else if (order.reservationStatus === 'converted') {
+    await reservationService.restoreConvertedStock(conn, orderId, 'admin_cancel');
+    await updateReservationStatus(conn, orderId, 'released');
+  }
+  await markOrderCancelled(conn, orderId);
+} else {
+  await updateOrderStatus(conn, orderId, newStatus);
+}
       const items = await findOrderItemsByOrderId(orderId, conn);
       const updated = await findOrderById(orderId, conn);
       if (!updated) throw AppError.internal('خطا در بازیابی سفارش');
@@ -466,7 +468,7 @@ export const orderService = {
           }
           await reservationService.releaseReservation(conn, order.id, 'expired');
           await updateReservationStatus(conn, order.id, 'released');
-          await updateOrderStatus(conn, order.id, OrderStatus.CANCELLED);
+          await markOrderCancelled(conn, order.id);;
           return true;
         });
         if (expired) orderIds.push(stale.id);

@@ -452,3 +452,19 @@ export async function markReconciliationResolved(
   );
   return result.affectedRows === 1;
 }
+export async function markOrderCancelled(
+  conn: PoolConnection,
+  orderId: number
+): Promise<boolean> {
+  const [result] = await conn.execute<ResultSetHeader>(
+    `UPDATE orders
+     SET status = 'cancelled',
+         payment_status = CASE
+           WHEN payment_status = 'pending' THEN 'failed'
+           ELSE payment_status
+         END
+     WHERE id = ?`,
+    [orderId]
+  );
+  return result.affectedRows === 1;
+}

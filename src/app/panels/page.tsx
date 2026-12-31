@@ -1,5 +1,5 @@
-import SellerPanel from '@/components/SellerPanel';
+import AdminPanel from '@/components/AdminPanel';
 
 export default function PanelsPage() {
-  return <SellerPanel />;
+  return <AdminPanel />;
 }
